@@ -5,8 +5,8 @@ let activeStatsTab = 'general';
 let selectedTeamKey = null;
 let selectedPersonName = null;
 
-const BASE_MATCH_RATE = 10; // 10€ a gara x moltiplicatore
-const FIXED_OC_RATE = 10;   // 10€ fissi per apertura o chiusura
+const BASE_MATCH_RATE = 10;
+const FIXED_OC_RATE = 10;
 
 function extractHomeTeam(rawTitle) {
   if (!rawTitle) return 'Altro';
@@ -31,7 +31,6 @@ function cleanName(raw) {
     .join(' ');
 }
 
-// Lettura e sincronizzazione moltiplicatore con localStorage di fallback
 function getPersonMultiplier(name) {
   if (!name) return 1.0;
   if (!state.molt) state.molt = {};
@@ -65,11 +64,78 @@ function setPersonMultiplier(name, newMolt) {
   } catch (_) {}
 }
 
-// Rileva esito tramite punteggio o tramite campi esito alternativi (esito/outcome/status)
+// Modal personalizzato in dark mode al posto del prompt nativo del browser
+function showMultiplierModal(name, currentValue, onSave) {
+  const existing = document.getElementById('statsMoltModalWrap');
+  if (existing) existing.remove();
+
+  const wrap = document.createElement('div');
+  wrap.id = 'statsMoltModalWrap';
+  wrap.style.cssText = `
+    position: fixed;
+    inset: 0;
+    background: rgba(0, 0, 0, 0.72);
+    backdrop-filter: blur(4px);
+    z-index: 9999;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 16px;
+    animation: fadeIn 0.15s ease-out;
+  `;
+
+  wrap.innerHTML = `
+    <div style="background: #18191c; border: 1px solid rgba(255, 255, 255, 0.12); border-radius: 14px; width: 100%; max-width: 380px; padding: 22px; box-shadow: 0 20px 40px rgba(0,0,0,0.6); display: flex; flex-direction: column; gap: 14px;">
+      <div>
+        <h3 style="margin: 0; font-size: 17px; font-weight: 700; color: #fff;">Modifica Moltiplicatore</h3>
+        <p style="margin: 4px 0 0; font-size: 13px; color: var(--mute);">Collaboratore: <b style="color: #eee;">${name}</b></p>
+      </div>
+
+      <div style="display: flex; flex-direction: column; gap: 6px;">
+        <label for="moltInputField" style="font-size: 12px; color: var(--mute); font-weight: 600; text-transform: uppercase;">Coefficiente Gare</label>
+        <input type="number" id="moltInputField" step="0.05" min="0.1" max="10" value="${currentValue}" style="background: rgba(255, 255, 255, 0.05); border: 1px solid rgba(255, 255, 255, 0.15); border-radius: 8px; color: #fff; font-size: 16px; font-weight: 700; padding: 10px 14px; outline: none; width: 100%; box-sizing: border-box;" />
+      </div>
+
+      <div style="display: flex; justify-content: flex-end; gap: 10px; margin-top: 6px;">
+        <button type="button" id="moltCancelBtn" class="pill-btn-action" style="cursor: pointer; padding: 8px 16px; border-radius: 8px; font-size: 13px;">Annulla</button>
+        <button type="button" id="moltSubmitBtn" style="cursor: pointer; padding: 8px 18px; border-radius: 8px; font-size: 13px; font-weight: 700; background: var(--accent, #3b82f6); color: #fff; border: none;">Salva</button>
+      </div>
+    </div>
+  `;
+
+  document.body.appendChild(wrap);
+
+  const input = wrap.querySelector('#moltInputField');
+  input.focus();
+  input.select();
+
+  const close = () => wrap.remove();
+
+  wrap.querySelector('#moltCancelBtn').addEventListener('click', close);
+  wrap.addEventListener('click', e => {
+    if (e.target === wrap) close();
+  });
+
+  const confirmAction = () => {
+    const val = parseFloat(input.value.replace(',', '.'));
+    if (!isNaN(val) && val > 0) {
+      onSave(val);
+      close();
+    } else {
+      input.style.borderColor = '#ef4444';
+    }
+  };
+
+  wrap.querySelector('#moltSubmitBtn').addEventListener('click', confirmAction);
+  input.addEventListener('keydown', e => {
+    if (e.key === 'Enter') confirmAction();
+    if (e.key === 'Escape') close();
+  });
+}
+
 function getMatchResult(m) {
   if (!m) return null;
 
-  // 1. Prova prima dal punteggio numerico (es: "78 - 65")
   if (m.score && typeof m.score === 'string') {
     const match = m.score.match(/(\d+)\s*[-–—:]\s*(\d+)/);
     if (match) {
@@ -83,7 +149,6 @@ function getMatchResult(m) {
     }
   }
 
-  // 2. Se manca punteggio, controlla campi testuali espliciti
   const rawOutcome = (m.outcome || m.result || m.esito || '').toString().toLowerCase().trim();
   if (rawOutcome.includes('vin') || rawOutcome === 'v') {
     return { outcome: 'vinta', home: null, away: null, hasScore: false };
@@ -169,7 +234,7 @@ export function renderStatsView() {
     return personStats[name];
   };
 
-  // 1. Aperture e Chiusure: 10€ fissi ciascuna
+  // Aperture e Chiusure
   Object.entries(dayMeta).forEach(([dateStr, meta]) => {
     const mKey = dateStr.slice(0, 7);
 
@@ -198,7 +263,7 @@ export function renderStatsView() {
     }
   });
 
-  // 2. Partite: 10€ x Moltiplicatore
+  // Gare
   items.forEach(m => {
     const isFriendly = !!m.friendly;
     const isCancelled = m.status === 'rinviata';
@@ -245,7 +310,6 @@ export function renderStatsView() {
     registerMatchRole(t2, 't2');
     registerMatchRole(arb, 'arb');
 
-    // Statistiche squadra (solo ufficiali casa)
     if (!isFriendly) {
       const homeTeam = extractHomeTeam(m.title);
       const groupKey = m.cat ? `${homeTeam} (${m.cat.trim()})` : homeTeam;
@@ -293,7 +357,7 @@ export function renderStatsView() {
 
   let contentHtml = '';
 
-  // 1. PANORAMICA GENERALE
+  // 1. GENERALE
   if (activeStatsTab === 'general') {
     contentHtml = `
       <div style="display: flex; flex-direction: column; gap: 16px;">
@@ -359,7 +423,7 @@ export function renderStatsView() {
       </div>
     `;
   }
-  // 2. SQUADRE & CATEGORIE
+  // 2. SQUADRE
   else if (activeStatsTab === 'teams') {
     if (selectedTeamKey && teamGroups[selectedTeamKey]) {
       const g = teamGroups[selectedTeamKey];
@@ -530,7 +594,7 @@ export function renderStatsView() {
       `;
     }
   }
-  // 3. COLLABORATORI (Lista + Scheda singola con edit moltiplicatore)
+  // 3. COLLABORATORI
   else if (activeStatsTab === 'collaborators') {
     if (selectedPersonName && personStats[selectedPersonName]) {
       const p = personStats[selectedPersonName];
@@ -555,7 +619,7 @@ export function renderStatsView() {
                 <h2 style="margin: 0; font-size: 22px; font-weight: 800; color: #fff;">${p.name}</h2>
                 <div style="display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--mute); margin-top: 6px;">
                   <span>Moltiplicatore gare: <b style="color: #60a5fa; font-size: 14px;">x${p.molt.toFixed(2)}</b></span>
-                  <button type="button" id="editMultiplierBtn" class="pill-btn-sm" style="padding: 2px 8px; font-size: 11px; cursor: pointer;" title="Cambia coefficiente moltiplicatore">✏️ Modifica</button>
+                  <button type="button" id="editMultiplierBtn" class="pill-btn-sm" style="padding: 3px 8px; font-size: 11px; cursor: pointer;" title="Cambia coefficiente moltiplicatore">✏️ Modifica</button>
                   <span>• Aperture/Chiusure: <b style="color: #fbbf24;">10€ fisse</b></span>
                 </div>
               </div>
@@ -743,7 +807,7 @@ export function renderStatsView() {
     </div>
   `;
 
-  // Listener navigazione schede laterali
+  // Bind navigazione
   container.querySelectorAll('[data-navtab]').forEach(btn => {
     btn.addEventListener('click', () => {
       activeStatsTab = btn.dataset.navtab;
@@ -753,7 +817,7 @@ export function renderStatsView() {
     });
   });
 
-  // Listener apertura squadra
+  // Bind apertura squadra
   container.querySelectorAll('[data-teamdetail]').forEach(btn => {
     btn.addEventListener('click', () => {
       selectedTeamKey = decodeURIComponent(btn.dataset.teamdetail);
@@ -761,7 +825,7 @@ export function renderStatsView() {
     });
   });
 
-  // Listener apertura collaboratore
+  // Bind apertura collaboratore
   container.querySelectorAll('[data-persondetail]').forEach(btn => {
     btn.addEventListener('click', () => {
       selectedPersonName = decodeURIComponent(btn.dataset.persondetail);
@@ -769,23 +833,17 @@ export function renderStatsView() {
     });
   });
 
-  // Modifica rapida moltiplicatore collaboratore
+  // Apertura modal per modifica moltiplicatore
   document.getElementById('editMultiplierBtn')?.addEventListener('click', () => {
     if (!selectedPersonName) return;
     const current = getPersonMultiplier(selectedPersonName);
-    const input = prompt(`Inserisci il nuovo moltiplicatore per ${selectedPersonName}:`, current.toString());
-    if (input !== null) {
-      const parsed = parseFloat(input.replace(',', '.'));
-      if (!isNaN(parsed) && parsed > 0) {
-        setPersonMultiplier(selectedPersonName, parsed);
-        renderStatsView();
-      } else {
-        alert('Inserisci un valore numerico valido (es: 1.0, 1.25, 0.8).');
-      }
-    }
+    showMultiplierModal(selectedPersonName, current, newVal => {
+      setPersonMultiplier(selectedPersonName, newVal);
+      renderStatsView();
+    });
   });
 
-  // Listener apertura referto
+  // Bind apertura referto
   container.querySelectorAll('[data-statfile]').forEach(btn => {
     btn.addEventListener('click', e => {
       e.stopPropagation();
@@ -797,7 +855,7 @@ export function renderStatsView() {
     });
   });
 
-  // Listener pulsanti indietro
+  // Bind tasti indietro
   document.getElementById('teamBackBtn')?.addEventListener('click', () => {
     selectedTeamKey = null;
     renderStatsView();
