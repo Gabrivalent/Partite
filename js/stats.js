@@ -5,8 +5,8 @@ let activeStatsTab = 'general';
 let selectedTeamKey = null;
 let selectedPersonName = null;
 
-const BASE_MATCH_RATE = 10; // 10€ a gara x moltiplicatore
-const FIXED_OC_RATE = 10;   // 10€ fissi ad apertura/chiusura
+const BASE_MATCH_RATE = 10;
+const FIXED_OC_RATE = 10;
 
 function extractHomeTeam(rawTitle) {
   if (!rawTitle) return 'Altro';
@@ -31,21 +31,21 @@ function cleanName(raw) {
     .join(' ');
 }
 
-function isMatchCancelledOrPostponed(m) {
-  if (!m) return false;
-  if (m.rinviata || m.sospesa || m.cancellata || m.annullata) return true;
+// Rileva lo stato di rinvio o cancellazione distinguendone la tipologia
+function getMatchCancellationType(m) {
+  if (!m) return null;
+  if (m.cancellata || m.annullata) return 'annullata';
+  if (m.rinviata || m.sospesa) return 'rinviata';
 
   const status = (m.status || '').toLowerCase().trim();
-  if (['rinviata', 'cancellata', 'annullata', 'sospesa', 'recupero'].includes(status)) {
-    return true;
-  }
+  if (['annullata', 'cancellata'].includes(status)) return 'annullata';
+  if (['rinviata', 'sospesa', 'recupero'].includes(status)) return 'rinviata';
 
   const textCheck = `${m.title || ''} ${m.notes || ''}`.toLowerCase();
-  if (textCheck.includes('(rinviata)') || textCheck.includes('(annullata)') || textCheck.includes('(cancellata)')) {
-    return true;
-  }
+  if (textCheck.includes('(annullata)') || textCheck.includes('(cancellata)')) return 'annullata';
+  if (textCheck.includes('(rinviata)') || textCheck.includes('(sospesa)')) return 'rinviata';
 
-  return false;
+  return null;
 }
 
 function getPersonMultiplier(name) {
@@ -249,7 +249,7 @@ export function renderStatsView() {
     return personStats[name];
   };
 
-  // Aperture e Chiusure
+  // Aperture e Chiusure: 10€ fisse
   Object.entries(dayMeta).forEach(([dateStr, meta]) => {
     const mKey = dateStr.slice(0, 7);
 
@@ -281,7 +281,9 @@ export function renderStatsView() {
   // Partite
   items.forEach(m => {
     const isFriendly = !!m.friendly;
-    const isCancelled = isMatchCancelledOrPostponed(m);
+    const cancelType = getMatchCancellationType(m); // 'annullata' | 'rinviata' | null
+    const isCancelled = !!cancelType;
+
     if (isFriendly) friendlyCount++;
 
     const cat = (m.cat || 'Altro').trim();
@@ -321,14 +323,14 @@ export function renderStatsView() {
         p.months[mKey].euro += payout;
       }
 
-      p.matches.push({ match: m, role, payout, result: res, isCancelled });
+      p.matches.push({ match: m, role, payout, result: res, cancelType });
     };
 
     registerMatchRole(t1, 't1');
     registerMatchRole(t2, 't2');
     registerMatchRole(arb, 'arb');
 
-    // Statistiche squadra (solo gare ufficiali disputate)
+    // Statistiche squadra (solo gare ufficiali attive)
     if (!isFriendly && !isCancelled) {
       const homeTeam = extractHomeTeam(m.title);
       const groupKey = m.cat ? `${homeTeam} (${m.cat.trim()})` : homeTeam;
@@ -370,7 +372,14 @@ export function renderStatsView() {
     }
   });
 
-  const sortedPersons = Object.entries(personStats).sort((a, b) => b[1].total - a[1].total);
+  // ORDINAMENTO COLLABORATORI PER COMPENSI (Euro decrescenti, poi totale gare)
+  const sortedPersons = Object.entries(personStats).sort((a, b) => {
+    if (b[1].totalEuro !== a[1].totalEuro) {
+      return b[1].totalEuro - a[1].totalEuro;
+    }
+    return b[1].total - a[1].total;
+  });
+
   const sortedCats = Object.entries(catStats).sort((a, b) => b[1] - a[1]);
   const sortedTeams = Object.values(teamGroups).sort((a, b) => b.total - a.total);
 
@@ -423,16 +432,16 @@ export function renderStatsView() {
           <div style="background: rgba(255,255,255,0.03); border: 1px solid rgba(255,255,255,0.08); border-radius: 12px; padding: 16px;">
             <h3 style="margin: 0 0 14px; font-size: 15px; color: #fff; display: flex; justify-content: space-between;">
               <span>Classifica Collaboratori</span>
-              <span style="font-size: 12px; color: var(--mute); font-weight: normal;">🪑 Tav / ⚡ Arb</span>
+              <span style="font-size: 12px; color: var(--mute); font-weight: normal;">Ordinati per compenso</span>
             </h3>
             <div style="display: flex; flex-direction: column; gap: 6px;">
               ${sortedPersons.slice(0, 10).map(([name, s]) => `
                 <div style="display: flex; align-items: center; justify-content: space-between; padding: 7px 10px; background: rgba(255,255,255,0.02); border-radius: 6px;">
                   <span style="font-weight: 500; font-size: 13px;">${name}</span>
-                  <div style="display: flex; align-items: center; gap: 8px; font-size: 12px;">
+                  <div style="display: flex; align-items: center; gap: 10px; font-size: 12px;">
                     <span style="color: var(--mute);">🪑 ${s.t}</span>
                     <span style="color: var(--mute);">⚡ ${s.a}</span>
-                    <span style="font-weight: 700; color: #fff;">${s.total}</span>
+                    <span style="font-weight: 700; color: #4ade80;">${s.totalEuro.toFixed(2)} €</span>
                   </div>
                 </div>
               `).join('')}
@@ -717,8 +726,12 @@ export function renderStatsView() {
                 const hasFile = !!(m.fileData);
 
                 let badgeHtml = `<span style="background: rgba(255,255,255,0.06); color: var(--mute); border-radius: 4px; padding: 4px 8px; font-size: 12px; font-weight: 700;">-</span>`;
-                if (item.isCancelled) {
-                  badgeHtml = `<span style="background: rgba(239,68,68,0.15); color: #f87171; border: 1px solid rgba(239,68,68,0.3); border-radius: 4px; padding: 4px 8px; font-size: 11px; font-weight: 700;">RINVIATA</span>`;
+                
+                // Distinzione tra ANNULLATA (Rosso) e RINVIATA (Grigio)
+                if (item.cancelType === 'annullata') {
+                  badgeHtml = `<span style="background: rgba(239,68,68,0.15); color: #f87171; border: 1px solid rgba(239,68,68,0.3); border-radius: 4px; padding: 4px 8px; font-size: 11px; font-weight: 700;">ANNULLATA</span>`;
+                } else if (item.cancelType === 'rinviata') {
+                  badgeHtml = `<span style="background: rgba(255,255,255,0.08); color: #cbd5e1; border: 1px solid rgba(255,255,255,0.15); border-radius: 4px; padding: 4px 8px; font-size: 11px; font-weight: 700;">RINVIATA</span>`;
                 } else if (res.outcome === 'vinta') {
                   badgeHtml = `<span style="background: rgba(34,197,94,0.15); color: #4ade80; border: 1px solid rgba(34,197,94,0.3); border-radius: 4px; padding: 4px 8px; font-size: 12px; font-weight: 700;">V</span>`;
                 } else if (res.outcome === 'persa') {
@@ -755,8 +768,8 @@ export function renderStatsView() {
                     </div>
 
                     <div style="display: flex; align-items: center; gap: 10px; flex-shrink: 0;">
-                      <span style="font-size: 13px; font-weight: 700; color: #4ade80; min-width: 50px; text-align: right;">
-                        +${item.payout.toFixed(2)} €
+                      <span style="font-size: 13px; font-weight: 700; color: ${item.cancelType ? 'var(--mute)' : '#4ade80'}; min-width: 50px; text-align: right;">
+                        ${item.cancelType ? '0.00 €' : `+${item.payout.toFixed(2)} €`}
                       </span>
                       ${fileBtnHtml}
                     </div>
@@ -773,7 +786,7 @@ export function renderStatsView() {
         <div style="background: rgba(255,255,255,0.03); border: 1px solid rgba(255,255,255,0.08); border-radius: 12px; padding: 18px;">
           <h3 style="margin: 0 0 14px; font-size: 15px; color: #fff; display: flex; justify-content: space-between;">
             <span>Riepilogo Presenze Collaboratori</span>
-            <span style="font-size: 12px; color: var(--mute); font-weight: normal;">Clicca per visualizzare la scheda</span>
+            <span style="font-size: 12px; color: var(--mute); font-weight: normal;">Ordinati per compenso totale</span>
           </h3>
           <div style="display: flex; flex-direction: column; gap: 8px;">
             ${sortedPersons.map(([name, s]) => {
