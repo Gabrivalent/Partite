@@ -4,6 +4,7 @@ import { uid, iso, monday, findConflictingMatches, isWithinOneDayOrLess, isMissi
 import { copyMonthRecapWhatsApp, generateWhatsAppText } from './export.js';
 import { $, esc, params, setParam, renderNamesList, renderCategoriesList, updateIncompleteBadge, updateAlertStatusBadge, slotHTML, recapHTML, card, renderNavTree, renderHistoryView } from './render.js';
 import { openEditModal, openAddModal, openQuickCloseModal, openCompensiDetailModal, openViewFileModal, openMoltModal, openResocontoModal, openConflictsModal, openUrgentIncompleteModal, openPendingModal, openSettingsModal, promptLogin } from './modals.js';
+import { renderStatsView } from './stats.js';
 
 function isModalOpen() {
   return !!document.querySelector('.ov') || !!document.querySelector('.side-panel.open');
