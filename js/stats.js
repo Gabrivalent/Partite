@@ -4,7 +4,18 @@ import { isRefereeNeeded, getMatchOutcome } from './rules.js';
 let activeStatsTab = 'general'; // 'general' | 'teams' | 'collaborators'
 let selectedTeamKey = null;
 
-// Normalizza i nomi: trim, spazi singoli e match case-insensitive con state.names
+// Estrae solo la squadra di casa (prima del trattino '-' o di 'vs')
+function extractHomeTeam(rawTitle) {
+  if (!rawTitle) return 'Altro';
+  let title = rawTitle.replace(/\s+/g, ' ').trim();
+  
+  // Taglia al primo separatore '-', '–', '—', o 'vs'
+  const parts = title.split(/\s*(?:[-–—]|\bvs\b|\bv\b)\s*/i);
+  const home = parts[0]?.trim();
+  return home || 'Altro';
+}
+
+// Normalizza i nomi dei collaboratori
 function cleanName(raw) {
   if (!raw) return '';
   const cleaned = raw.replace(/\s+/g, ' ').trim();
@@ -14,7 +25,6 @@ function cleanName(raw) {
   const found = officialList.find(n => n.trim().toLowerCase() === cleaned.toLowerCase());
   if (found) return found.trim();
 
-  // Se non è in elenco ufficiale, applica Title Case pulito
   return cleaned
     .toLowerCase()
     .split(' ')
@@ -83,7 +93,6 @@ export function renderStatsView() {
     const cat = (m.cat || 'Altro').trim();
     catStats[cat] = (catStats[cat] || 0) + 1;
 
-    // Normalizzazione collaboratori
     const t1 = cleanName(m.t1);
     const t2 = cleanName(m.t2);
     const arb = cleanName(m.arb);
@@ -94,7 +103,6 @@ export function renderStatsView() {
     if (m.score && m.score.trim() && !isFriendly) withScore++;
     if (isIncomplete && !isFriendly) incompleteCount++;
 
-    // Presenze globali collaboratori (escludendo stringhe vuote)
     [t1, t2].forEach(name => {
       if (name) {
         personStats[name] ??= { t: 0, a: 0, total: 0 };
@@ -108,10 +116,10 @@ export function renderStatsView() {
       personStats[arb].total++;
     }
 
-    // STATISTICHE SQUADRA: ignoriamo del tutto le amichevoli
+    // STATISTICHE SQUADRA: solo gare ufficiali e solo squadra di casa
     if (!isFriendly) {
-      const title = (m.title || 'Altro').replace(/\s+/g, ' ').trim();
-      const groupKey = m.cat ? `${title} (${m.cat.trim()})` : title;
+      const homeTeam = extractHomeTeam(m.title);
+      const groupKey = m.cat ? `${homeTeam} (${m.cat.trim()})` : homeTeam;
 
       if (!teamGroups[groupKey]) {
         teamGroups[groupKey] = {
@@ -229,7 +237,7 @@ export function renderStatsView() {
             <div style="display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 14px; border-bottom: 1px solid rgba(255,255,255,0.06); padding-bottom: 14px;">
               <div>
                 <h3 style="margin: 0; font-size: 18px; color: #fff;">${g.name}</h3>
-                <div style="font-size: 12px; color: var(--mute); margin-top: 3px;">${g.total} gare ufficiali (amichevoli escluse)</div>
+                <div style="font-size: 12px; color: var(--mute); margin-top: 3px;">${g.total} gare ufficiali (casa)</div>
               </div>
 
               <div style="display: flex; align-items: center; gap: 14px;">
@@ -286,7 +294,7 @@ export function renderStatsView() {
             <div style="display: flex; align-items: center; justify-content: space-between; padding: 10px 14px; background: rgba(255,255,255,0.03); border: 1px solid rgba(255,255,255,0.06); border-radius: 10px;">
               <div>
                 <div style="font-size: 15px; font-weight: 600; color: #fff;">${t.name}</div>
-                <div style="font-size: 12px; color: var(--mute); margin-top: 2px;">${t.total} gare ufficiali (${t.vinte}V - ${t.perse}P)</div>
+                <div style="font-size: 12px; color: var(--mute); margin-top: 2px;">${t.total} gare totali (${t.vinte}V - ${t.perse}P)</div>
               </div>
               <button type="button" class="pill-btn-sm" data-teamdetail="${encodeURIComponent(t.key)}" style="cursor: pointer; display: flex; align-items: center; gap: 4px;" title="Vedi grafici e Top 3">
                 <span>Grafici</span> ➔
@@ -346,7 +354,6 @@ export function renderStatsView() {
     </div>
   `;
 
-  // Bind navigazione schede
   container.querySelectorAll('[data-navtab]').forEach(btn => {
     btn.addEventListener('click', () => {
       activeStatsTab = btn.dataset.navtab;
@@ -355,7 +362,6 @@ export function renderStatsView() {
     });
   });
 
-  // Bind dettaglio squadra
   container.querySelectorAll('[data-teamdetail]').forEach(btn => {
     btn.addEventListener('click', () => {
       selectedTeamKey = decodeURIComponent(btn.dataset.teamdetail);
@@ -363,7 +369,6 @@ export function renderStatsView() {
     });
   });
 
-  // Torna alla lista squadre
   document.getElementById('teamBackBtn')?.addEventListener('click', () => {
     selectedTeamKey = null;
     renderStatsView();
