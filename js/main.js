@@ -207,10 +207,43 @@ function openQuickAssignPopover(chipEl, matchId, roleKey) {
 
 export function render(focusId) {
   state.ready = false;
+  const p = params();
+
+  const statsViewEl = document.getElementById('statsView');
+  const histViewEl = document.getElementById('historyView');
+  const appContent = document.querySelector('.app-content-wrapper');
+  const railNavHome = document.getElementById('railNavHome');
+  const railNavStats = document.getElementById('railNavStats');
+  const bNavHome = document.getElementById('bNavHome');
+  const bNavStats = document.getElementById('bNavStats');
+
+  const isStatsView = p.get('view') === 'stats';
+
+  if (isStatsView) {
+    if (statsViewEl) statsViewEl.style.display = 'block';
+    if (histViewEl) histViewEl.style.display = 'none';
+    if (appContent) appContent.style.display = 'none';
+
+    if (railNavHome) railNavHome.classList.remove('active');
+    if (bNavHome) bNavHome.classList.remove('active');
+    if (railNavStats) railNavStats.classList.add('active');
+    if (bNavStats) bNavStats.classList.add('active');
+
+    renderStatsView();
+    state.ready = true;
+    return;
+  } else {
+    if (statsViewEl) statsViewEl.style.display = 'none';
+    if (appContent) appContent.style.display = '';
+    if (railNavStats) railNavStats.classList.remove('active');
+    if (bNavStats) bNavStats.classList.remove('active');
+    if (railNavHome) railNavHome.classList.add('active');
+    if (bNavHome) bNavHome.classList.add('active');
+  }
+
   const listEl = $('#list');
   if (!listEl) return;
   const idxOf = new Map(state.items.map((it, i) => [it.id, i]));
-  const p = params();
 
   const qLower = state.searchQuery.toLowerCase().trim();
   const filtered = state.items.filter(i => {
@@ -453,6 +486,7 @@ document.addEventListener('click', e => {
   const pickM = e.target.closest('[data-pickm]');
   if (pickM) {
     e.preventDefault();
+    setParam('view', '', render);
     setParam('m', pickM.dataset.pickm, render);
     setParam('s', '', render);
     triggerHaptic('light');
@@ -462,6 +496,7 @@ document.addEventListener('click', e => {
   const pickW = e.target.closest('[data-navw]');
   if (pickW) {
     e.preventDefault();
+    setParam('view', '', render);
     setParam('m', pickW.dataset.navm, render);
     setParam('s', pickW.dataset.navw, render);
     triggerHaptic('light');
@@ -674,6 +709,7 @@ function bindEvents() {
   const railHome = $('#railNavHome');
   if (railHome) railHome.onclick = () => {
     const t = iso(new Date());
+    setParam('view', '', render);
     setParam('m', t.slice(0, 7), render);
     if (window.innerWidth < 860) closeMobileDrawer();
   };
@@ -683,6 +719,26 @@ function bindEvents() {
     if (window.innerWidth < 860) closeMobileDrawer();
     openResocontoModal(triggerHaptic, toast, updateRecap);
   };
+
+  const openStatsView = () => {
+    if (window.innerWidth < 860) closeMobileDrawer();
+    triggerHaptic('light');
+    setParam('view', 'stats', render);
+  };
+
+  const railStats = $('#railNavStats');
+  if (railStats) railStats.onclick = openStatsView;
+
+  const bNavStats = $('#bNavStats');
+  if (bNavStats) bNavStats.onclick = openStatsView;
+
+  const statsCloseBtn = $('#statsCloseBtn');
+  if (statsCloseBtn) {
+    statsCloseBtn.onclick = () => {
+      triggerHaptic('light');
+      setParam('view', '', render);
+    };
+  }
 
   const railSettings = $('#railNavSettings');
   if (railSettings) railSettings.onclick = () => openSettingsModal(toast, render);
@@ -736,6 +792,7 @@ function bindEvents() {
     todayTopBtn.onclick = () => {
       triggerHaptic('light');
       const t = iso(new Date());
+      setParam('view', '', render);
       setParam('m', t.slice(0, 7), render);
       setParam('s', iso(monday(t)), render);
     };
@@ -745,6 +802,7 @@ function bindEvents() {
   if (bNavHome) bNavHome.onclick = () => {
     triggerHaptic('light');
     const t = iso(new Date());
+    setParam('view', '', render);
     setParam('m', t.slice(0, 7), render);
     setParam('s', '', render);
   };
@@ -753,6 +811,7 @@ function bindEvents() {
   if (bNavToday) bNavToday.onclick = () => {
     triggerHaptic('light');
     const t = iso(new Date());
+    setParam('view', '', render);
     setParam('m', t.slice(0, 7), render);
     setParam('s', iso(monday(t)), render);
   };
@@ -762,12 +821,6 @@ function bindEvents() {
 
   const bNavRes = $('#bNavResoconto');
   if (bNavRes) bNavRes.onclick = () => openResocontoModal(triggerHaptic, toast, updateRecap);
-
-  const bNavAlerts = $('#bNavAlerts');
-  if (bNavAlerts) bNavAlerts.onclick = () => {
-    const btn = document.getElementById('conflictAlertBtn');
-    if (btn) btn.click();
-  };
 
   const qSave = $('#quickSaveBtn');
   if (qSave) qSave.onclick = async () => {
@@ -857,6 +910,11 @@ window.addEventListener('keydown', e => {
     const pop = document.getElementById('quickAssignPop');
     if (pop) {
       pop.remove();
+      return;
+    }
+    const statsView = $('#statsView');
+    if (statsView && statsView.style.display !== 'none') {
+      setParam('view', '', render);
       return;
     }
     const historyView = $('#historyView');
