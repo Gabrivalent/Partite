@@ -1,5 +1,42 @@
 import { state } from './state.js';
-import { isRefereeNeeded } from './rules.js';
+import { isRefereeNeeded, getMatchOutcome } from './rules.js';
+
+let selectedTeamKey = null;
+
+function renderPieChartSVG(vinte, perse, incomplete, size = 68) {
+  const total = vinte + perse + incomplete;
+  if (!total) {
+    return `<svg width="${size}" height="${size}" viewBox="0 0 36 36" style="transform: rotate(-90deg); flex-shrink: 0;">
+      <circle cx="18" cy="18" r="15.915" fill="none" stroke="rgba(255,255,255,0.08)" stroke-width="4.5" />
+    </svg>`;
+  }
+
+  const pVinte = (vinte / total) * 100;
+  const pPerse = (perse / total) * 100;
+  const pInc = (incomplete / total) * 100;
+
+  const strokeVinte = `${pVinte} ${100 - pVinte}`;
+  const strokePerse = `${pPerse} ${100 - pPerse}`;
+  const strokeInc = `${pInc} ${100 - pInc}`;
+
+  const offsetPerse = 100 - pVinte;
+  const offsetInc = 100 - (pVinte + pPerse);
+
+  return `
+    <svg width="${size}" height="${size}" viewBox="0 0 36 36" style="transform: rotate(-90deg); flex-shrink: 0; border-radius: 50%;">
+      <circle cx="18" cy="18" r="15.915" fill="none" stroke="rgba(255,255,255,0.05)" stroke-width="4.5" />
+      ${pVinte > 0 ? `<circle cx="18" cy="18" r="15.915" fill="none" stroke="#22c55e" stroke-width="4.5" stroke-dasharray="${strokeVinte}" stroke-dashoffset="0" />` : ''}
+      ${pPerse > 0 ? `<circle cx="18" cy="18" r="15.915" fill="none" stroke="#ef4444" stroke-width="4.5" stroke-dasharray="${strokePerse}" stroke-dashoffset="${offsetPerse}" />` : ''}
+      ${pInc > 0 ? `<circle cx="18" cy="18" r="15.915" fill="none" stroke="#f59e0b" stroke-width="4.5" stroke-dasharray="${strokeInc}" stroke-dashoffset="${offsetInc}" />` : ''}
+    </svg>
+  `;
+}
+
+function getTop3(countsObj) {
+  return Object.entries(countsObj)
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, 3);
+}
 
 export function renderStatsView() {
   const container = document.getElementById('statsContainer');
@@ -8,16 +45,18 @@ export function renderStatsView() {
   const items = state.items || [];
   const totalMatches = items.length;
 
-  // 1. Conteggi generali
+  if (!totalMatches) {
+    container.innerHTML = `<div style="text-align:center; padding: 40px; color: var(--mute);">Nessuna gara registrata.</div>`;
+    return;
+  }
+
+  // 1. Dati aggregati globali
   let withScore = 0;
   let friendlyCount = 0;
   let incompleteCount = 0;
-
-  // 2. Statistiche per Categoria
   const catStats = {};
-
-  // 3. Statistiche per Persona (Tavolo vs Arbitro)
   const personStats = {};
+  const teamGroups = {};
 
   items.forEach(m => {
     if (m.score && m.score.trim()) withScore++;
@@ -30,91 +69,231 @@ export function renderStatsView() {
     const isIncomplete = !m.t1 || !m.t2 || (needRef && !m.arb);
     if (isIncomplete) incompleteCount++;
 
-    // Conteggio presenze ruoli
-    if (m.t1) {
-      personStats[m.t1] ??= { t: 0, a: 0, total: 0 };
-      personStats[m.t1].t++;
-      personStats[m.t1].total++;
+    // Presenze globali
+    ['t1', 't2'].forEach(k => {
+      const name = (m[k] || '').trim();
+      if (name) {
+        personStats[name] ??= { t: 0, a: 0, total: 0 };
+        personStats[name].t++;
+        personStats[name].total++;
+      }
+    });
+    const arbName = (m.arb || '').trim();
+    if (arbName) {
+      personStats[arbName] ??= { t: 0, a: 0, total: 0 };
+      personStats[arbName].a++;
+      personStats[arbName].total++;
     }
-    if (m.t2) {
-      personStats[m.t2] ??= { t: 0, a: 0, total: 0 };
-      personStats[m.t2].t++;
-      personStats[m.t2].total++;
+
+    // Raggruppamento per Squadra / Categoria
+    const title = (m.title || 'Altro').trim();
+    const groupKey = m.cat ? `${title} (${m.cat.trim()})` : title;
+
+    if (!teamGroups[groupKey]) {
+      teamGroups[groupKey] = {
+        key: groupKey,
+        name: groupKey,
+        total: 0,
+        vinte: 0,
+        perse: 0,
+        incomplete: 0,
+        t1Counts: {},
+        t2Counts: {},
+        arbCounts: {}
+      };
     }
-    if (m.arb) {
-      personStats[m.arb] ??= { t: 0, a: 0, total: 0 };
-      personStats[m.arb].a++;
-      personStats[m.arb].total++;
-    }
+
+    const g = teamGroups[groupKey];
+    g.total++;
+
+    const outcome = typeof getMatchOutcome === 'function' ? getMatchOutcome(m) : null;
+    if (outcome === 'vinta') g.vinte++;
+    else if (outcome === 'persa') g.perse++;
+
+    if (isIncomplete) g.incomplete++;
+
+    if (m.t1 && m.t1.trim()) g.t1Counts[m.t1.trim()] = (g.t1Counts[m.t1.trim()] || 0) + 1;
+    if (m.t2 && m.t2.trim()) g.t2Counts[m.t2.trim()] = (g.t2Counts[m.t2.trim()] || 0) + 1;
+    if (m.arb && m.arb.trim()) g.arbCounts[m.arb.trim()] = (g.arbCounts[m.arb.trim()] || 0) + 1;
   });
 
-  const sortedPersons = Object.entries(personStats)
-    .sort((a, b) => b[1].total - a[1].total);
+  const sortedPersons = Object.entries(personStats).sort((a, b) => b[1].total - a[1].total);
+  const sortedCats = Object.entries(catStats).sort((a, b) => b[1] - a[1]);
+  const sortedTeams = Object.values(teamGroups).sort((a, b) => b.total - a.total);
 
-  const sortedCats = Object.entries(catStats)
-    .sort((a, b) => b[1] - a[1]);
+  // VISTA DETTAGLIO SQUADRA (quando si clicca sull'icona della squadra)
+  if (selectedTeamKey && teamGroups[selectedTeamKey]) {
+    const g = teamGroups[selectedTeamKey];
+    const topT1 = getTop3(g.t1Counts);
+    const topT2 = getTop3(g.t2Counts);
+    const topArb = getTop3(g.arbCounts);
 
+    container.innerHTML = `
+      <div style="max-width: 860px; margin: 0 auto; display: flex; flex-direction: column; gap: 16px;">
+        <div style="display: flex; align-items: center; justify-content: space-between;">
+          <button type="button" id="statsBackToGeneralBtn" class="pill-btn-action" style="cursor: pointer;">
+            ← Tutte le Statistiche
+          </button>
+          <span style="font-size: 13px; color: var(--mute);">Dettaglio Squadra</span>
+        </div>
+
+        <div style="background: rgba(255,255,255,0.03); border: 1px solid rgba(255,255,255,0.08); border-radius: 12px; padding: 18px;">
+          <div style="display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 14px; border-bottom: 1px solid rgba(255,255,255,0.06); padding-bottom: 16px;">
+            <div>
+              <h3 style="margin: 0; font-size: 18px; color: #fff;">${g.name}</h3>
+              <div style="font-size: 13px; color: var(--mute); margin-top: 4px;">${g.total} partite registrate</div>
+            </div>
+
+            <div style="display: flex; align-items: center; gap: 16px;">
+              <div style="display: flex; gap: 8px;">
+                <span style="background: rgba(34,197,94,0.15); color: #4ade80; border: 1px solid rgba(34,197,94,0.3); border-radius: 6px; padding: 6px 10px; font-size: 13px; font-weight: 700;">
+                  ${g.vinte} V
+                </span>
+                <span style="background: rgba(239,68,68,0.15); color: #f87171; border: 1px solid rgba(239,68,68,0.3); border-radius: 6px; padding: 6px 10px; font-size: 13px; font-weight: 700;">
+                  ${g.perse} P
+                </span>
+                <span style="background: rgba(245,158,11,0.15); color: #fbbf24; border: 1px solid rgba(245,158,11,0.3); border-radius: 6px; padding: 6px 10px; font-size: 13px; font-weight: 700;">
+                  ${g.incomplete} Inc.
+                </span>
+              </div>
+              ${renderPieChartSVG(g.vinte, g.perse, g.incomplete, 56)}
+            </div>
+          </div>
+
+          <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 14px; margin-top: 16px;">
+            <div style="background: rgba(255,255,255,0.02); padding: 12px; border-radius: 8px;">
+              <div style="color: var(--mute); font-weight: 600; font-size: 13px; margin-bottom: 8px;">🪑 Top Tavolo 1</div>
+              ${topT1.length ? topT1.map(([n, c]) => `
+                <div style="display: flex; justify-content: space-between; font-size: 13px; margin-bottom: 4px;">
+                  <span>${n}</span><b>${c}</b>
+                </div>
+              `).join('') : '<span style="color: var(--mute); font-size: 12px;">Nessuno</span>'}
+            </div>
+
+            <div style="background: rgba(255,255,255,0.02); padding: 12px; border-radius: 8px;">
+              <div style="color: var(--mute); font-weight: 600; font-size: 13px; margin-bottom: 8px;">🪑 Top Tavolo 2</div>
+              ${topT2.length ? topT2.map(([n, c]) => `
+                <div style="display: flex; justify-content: space-between; font-size: 13px; margin-bottom: 4px;">
+                  <span>${n}</span><b>${c}</b>
+                </div>
+              `).join('') : '<span style="color: var(--mute); font-size: 12px;">Nessuno</span>'}
+            </div>
+
+            <div style="background: rgba(255,255,255,0.02); padding: 12px; border-radius: 8px;">
+              <div style="color: var(--mute); font-weight: 600; font-size: 13px; margin-bottom: 8px;">⚡ Top Arbitro</div>
+              ${topArb.length ? topArb.map(([n, c]) => `
+                <div style="display: flex; justify-content: space-between; font-size: 13px; margin-bottom: 4px;">
+                  <span>${n}</span><b>${c}</b>
+                </div>
+              `).join('') : '<span style="color: var(--mute); font-size: 12px;">Nessuno</span>'}
+            </div>
+          </div>
+        </div>
+      </div>
+    `;
+
+    document.getElementById('statsBackToGeneralBtn')?.addEventListener('click', () => {
+      selectedTeamKey = null;
+      renderStatsView();
+    });
+    return;
+  }
+
+  // VISTA GENERALE DI DEFAULT
   container.innerHTML = `
-    <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 12px; margin-bottom: 20px;">
-      <div style="background: rgba(255,255,255,0.04); border: 1px solid rgba(255,255,255,0.08); border-radius: 10px; padding: 14px; text-align: center;">
-        <div style="font-size: 26px; font-weight: 700; color: #fff;">${totalMatches}</div>
-        <div style="font-size: 12px; color: var(--mute); text-transform: uppercase;">Gare Totali</div>
+    <div style="max-width: 960px; margin: 0 auto; display: flex; flex-direction: column; gap: 18px;">
+      
+      <!-- Card Metriche Rapide -->
+      <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 10px;">
+        <div style="background: rgba(255,255,255,0.03); border: 1px solid rgba(255,255,255,0.07); border-radius: 10px; padding: 12px; text-align: center;">
+          <div style="font-size: 24px; font-weight: 800; color: #fff;">${totalMatches}</div>
+          <div style="font-size: 11px; color: var(--mute); text-transform: uppercase;">Totali</div>
+        </div>
+        <div style="background: rgba(255,255,255,0.03); border: 1px solid rgba(255,255,255,0.07); border-radius: 10px; padding: 12px; text-align: center;">
+          <div style="font-size: 24px; font-weight: 800; color: #4ade80;">${withScore}</div>
+          <div style="font-size: 11px; color: var(--mute); text-transform: uppercase;">Risultati</div>
+        </div>
+        <div style="background: rgba(255,255,255,0.03); border: 1px solid rgba(255,255,255,0.07); border-radius: 10px; padding: 12px; text-align: center;">
+          <div style="font-size: 24px; font-weight: 800; color: #f87171;">${incompleteCount}</div>
+          <div style="font-size: 11px; color: var(--mute); text-transform: uppercase;">Incomplete</div>
+        </div>
+        <div style="background: rgba(255,255,255,0.03); border: 1px solid rgba(255,255,255,0.07); border-radius: 10px; padding: 12px; text-align: center;">
+          <div style="font-size: 24px; font-weight: 800; color: #60a5fa;">${friendlyCount}</div>
+          <div style="font-size: 11px; color: var(--mute); text-transform: uppercase;">Amichevoli</div>
+        </div>
       </div>
-      <div style="background: rgba(255,255,255,0.04); border: 1px solid rgba(255,255,255,0.08); border-radius: 10px; padding: 14px; text-align: center;">
-        <div style="font-size: 26px; font-weight: 700; color: #4ade80;">${withScore}</div>
-        <div style="font-size: 12px; color: var(--mute); text-transform: uppercase;">Con Risultato</div>
-      </div>
-      <div style="background: rgba(255,255,255,0.04); border: 1px solid rgba(255,255,255,0.08); border-radius: 10px; padding: 14px; text-align: center;">
-        <div style="font-size: 26px; font-weight: 700; color: #f87171;">${incompleteCount}</div>
-        <div style="font-size: 12px; color: var(--mute); text-transform: uppercase;">Incomplete</div>
-      </div>
-      <div style="background: rgba(255,255,255,0.04); border: 1px solid rgba(255,255,255,0.08); border-radius: 10px; padding: 14px; text-align: center;">
-        <div style="font-size: 26px; font-weight: 700; color: #60a5fa;">${friendlyCount}</div>
-        <div style="font-size: 12px; color: var(--mute); text-transform: uppercase;">Amichevoli</div>
-      </div>
-    </div>
 
-    <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 16px;">
-      <!-- Presenze per Persona -->
+      <!-- Elenco Squadre / Categorie con icona a lato per entrare -->
       <div style="background: rgba(255,255,255,0.03); border: 1px solid rgba(255,255,255,0.08); border-radius: 12px; padding: 16px;">
-        <h3 style="margin: 0 0 14px; font-size: 15px; color: #fff; display: flex; justify-content: space-between;">
-          <span>Classifica Presenze</span>
-          <span style="font-size: 12px; color: var(--mute); font-weight: normal;">Tavolo / Arbitro</span>
+        <h3 style="margin: 0 0 12px; font-size: 15px; color: #fff; display: flex; justify-content: space-between;">
+          <span>Squadre &amp; Categorie</span>
+          <span style="font-size: 12px; color: var(--mute); font-weight: normal;">Clicca l'icona per i dettagli</span>
         </h3>
         <div style="display: flex; flex-direction: column; gap: 8px;">
-          ${sortedPersons.map(([name, s]) => `
-            <div style="display: flex; align-items: center; justify-content: space-between; padding: 6px 10px; background: rgba(255,255,255,0.02); border-radius: 6px;">
-              <span style="font-weight: 500; font-size: 14px;">${name}</span>
-              <div style="display: flex; align-items: center; gap: 8px; font-size: 13px;">
-                <span style="color: var(--mute);" title="Tavolo">🪑 ${s.t}</span>
-                <span style="color: var(--mute);" title="Arbitro">⚡ ${s.a}</span>
-                <span style="font-weight: 700; color: #fff; min-width: 24px; text-align: right;">${s.total}</span>
+          ${sortedTeams.map(t => `
+            <div style="display: flex; align-items: center; justify-content: space-between; padding: 8px 12px; background: rgba(255,255,255,0.02); border-radius: 8px; border: 1px solid rgba(255,255,255,0.04);">
+              <div>
+                <span style="font-size: 14px; font-weight: 600; color: #eee;">${t.name}</span>
+                <span style="font-size: 12px; color: var(--mute); margin-left: 8px;">(${t.total} gare)</span>
               </div>
+              <button type="button" class="pill-btn-sm" data-teamdetail="${encodeURIComponent(t.key)}" style="display: flex; align-items: center; gap: 4px; cursor: pointer;" title="Apri statistiche dettagliate">
+                <span>Dettagli</span> <span>➔</span>
+              </button>
             </div>
           `).join('')}
         </div>
       </div>
 
-      <!-- Partite per Categoria -->
-      <div style="background: rgba(255,255,255,0.03); border: 1px solid rgba(255,255,255,0.08); border-radius: 12px; padding: 16px;">
-        <h3 style="margin: 0 0 14px; font-size: 15px; color: #fff;">Partite per Categoria</h3>
-        <div style="display: flex; flex-direction: column; gap: 8px;">
-          ${sortedCats.map(([cat, count]) => {
-            const pct = Math.round((count / (totalMatches || 1)) * 100);
-            return `
-              <div>
-                <div style="display: flex; justify-content: space-between; font-size: 13px; margin-bottom: 4px;">
-                  <span>${cat}</span>
-                  <span style="color: var(--mute);">${count} (${pct}%)</span>
-                </div>
-                <div style="height: 6px; background: rgba(255,255,255,0.08); border-radius: 3px; overflow: hidden;">
-                  <div style="width: ${pct}%; height: 100%; background: #3b82f6; border-radius: 3px;"></div>
+      <!-- Griglia: Classifica Presenze e Categorie -->
+      <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 16px;">
+        <div style="background: rgba(255,255,255,0.03); border: 1px solid rgba(255,255,255,0.08); border-radius: 12px; padding: 16px;">
+          <h3 style="margin: 0 0 14px; font-size: 15px; color: #fff; display: flex; justify-content: space-between;">
+            <span>Classifica Presenze Collaboratori</span>
+            <span style="font-size: 12px; color: var(--mute); font-weight: normal;">🪑 Tav / ⚡ Arb</span>
+          </h3>
+          <div style="display: flex; flex-direction: column; gap: 8px; max-height: 380px; overflow-y: auto;">
+            ${sortedPersons.map(([name, s]) => `
+              <div style="display: flex; align-items: center; justify-content: space-between; padding: 6px 10px; background: rgba(255,255,255,0.02); border-radius: 6px;">
+                <span style="font-weight: 500; font-size: 13px;">${name}</span>
+                <div style="display: flex; align-items: center; gap: 8px; font-size: 12px;">
+                  <span style="color: var(--mute);">🪑 ${s.t}</span>
+                  <span style="color: var(--mute);">⚡ ${s.a}</span>
+                  <span style="font-weight: 700; color: #fff; min-width: 20px; text-align: right;">${s.total}</span>
                 </div>
               </div>
-            `;
-          }).join('')}
+            `).join('')}
+          </div>
+        </div>
+
+        <div style="background: rgba(255,255,255,0.03); border: 1px solid rgba(255,255,255,0.08); border-radius: 12px; padding: 16px;">
+          <h3 style="margin: 0 0 14px; font-size: 15px; color: #fff;">Distribuzione Categorie</h3>
+          <div style="display: flex; flex-direction: column; gap: 10px;">
+            ${sortedCats.map(([cat, count]) => {
+              const pct = Math.round((count / (totalMatches || 1)) * 100);
+              return `
+                <div>
+                  <div style="display: flex; justify-content: space-between; font-size: 13px; margin-bottom: 4px;">
+                    <span>${cat}</span>
+                    <span style="color: var(--mute);">${count} (${pct}%)</span>
+                  </div>
+                  <div style="height: 6px; background: rgba(255,255,255,0.08); border-radius: 3px; overflow: hidden;">
+                    <div style="width: ${pct}%; height: 100%; background: #3b82f6; border-radius: 3px;"></div>
+                  </div>
+                </div>
+              `;
+            }).join('')}
+          </div>
         </div>
       </div>
+
     </div>
   `;
+
+  // Listener pulsanti dettaglio squadra
+  container.querySelectorAll('[data-teamdetail]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      selectedTeamKey = decodeURIComponent(btn.dataset.teamdetail);
+      renderStatsView();
+    });
+  });
 }
