@@ -3,6 +3,7 @@ import { isRefereeNeeded } from './rules.js';
 
 let activeStatsTab = 'general'; // 'general' | 'teams' | 'collaborators'
 let selectedTeamKey = null;
+let selectedPersonName = null;
 
 // Estrae solo la squadra di casa (prima del trattino o vs)
 function extractHomeTeam(rawTitle) {
@@ -29,7 +30,7 @@ function cleanName(raw) {
     .join(' ');
 }
 
-// Calcolo esito e punti
+// Calcolo esito e punteggio
 function parseScore(scoreStr) {
   if (!scoreStr || typeof scoreStr !== 'string') return null;
   const match = scoreStr.match(/(\d+)\s*[-–—:]\s*(\d+)/);
@@ -81,11 +82,24 @@ function getTop3(countsObj) {
     .slice(0, 3);
 }
 
+// Calcolo compenso unitario per partita
+function getMatchPayout(item, role, multiplier = 1) {
+  if (item.friendly) return 0; // Le amichevoli non generano gettone standard
+  let base = 0;
+  if (role === 'arb') {
+    base = 15;
+  } else if (role === 't1' || role === 't2') {
+    base = 10;
+  }
+  return base * multiplier;
+}
+
 export function renderStatsView() {
   const container = document.getElementById('statsContainer');
   if (!container) return;
 
   const items = state.items || [];
+  const dayMeta = state.dayMeta || {};
   const totalMatches = items.length;
 
   if (!totalMatches) {
@@ -99,6 +113,28 @@ export function renderStatsView() {
   const catStats = {};
   const personStats = {};
   const teamGroups = {};
+
+  // Mappa aperture e chiusure per collaboratore
+  const ocCounts = {};
+  Object.entries(dayMeta).forEach(([dateStr, meta]) => {
+    const mKey = dateStr.slice(0, 7);
+    if (meta.ap === 'si' && meta.apNome) {
+      const name = cleanName(meta.apNome);
+      if (name) {
+        ocCounts[name] ??= { ap: 0, ch: 0, months: {} };
+        ocCounts[name].ap++;
+        (ocCounts[name].months[mKey] ??= { ap: 0, ch: 0 }).ap++;
+      }
+    }
+    if (meta.ch === 'si' && meta.chNome) {
+      const name = cleanName(meta.chNome);
+      if (name) {
+        ocCounts[name] ??= { ap: 0, ch: 0, months: {} };
+        ocCounts[name].ch++;
+        (ocCounts[name].months[mKey] ??= { ap: 0, ch: 0 }).ch++;
+      }
+    }
+  });
 
   items.forEach(m => {
     const isFriendly = !!m.friendly;
@@ -117,18 +153,47 @@ export function renderStatsView() {
     if (m.score && m.score.trim() && !isFriendly) withScore++;
     if (isIncomplete && !isFriendly) incompleteCount++;
 
-    [t1, t2].forEach(name => {
-      if (name) {
-        personStats[name] ??= { t: 0, a: 0, total: 0 };
-        personStats[name].t++;
-        personStats[name].total++;
-      }
-    });
-    if (arb) {
-      personStats[arb] ??= { t: 0, a: 0, total: 0 };
-      personStats[arb].a++;
-      personStats[arb].total++;
-    }
+    const mKey = (m.date || '').slice(0, 7);
+
+    // Registrazione Ruoli Collaboratori
+    const registerPersonRole = (name, role) => {
+      if (!name) return;
+      const molt = parseFloat(state.molt?.[name] || 1) || 1;
+      const payout = getMatchPayout(m, role, molt);
+
+      personStats[name] ??= {
+        name,
+        t1: 0,
+        t2: 0,
+        t: 0,
+        a: 0,
+        total: 0,
+        totalEuro: 0,
+        months: {},
+        matches: []
+      };
+
+      const p = personStats[name];
+      if (role === 't1') { p.t1++; p.t++; }
+      if (role === 't2') { p.t2++; p.t++; }
+      if (role === 'arb') { p.a++; }
+      p.total++;
+      p.totalEuro += payout;
+
+      // Aggregazione mensile
+      p.months[mKey] ??= { t1: 0, t2: 0, a: 0, total: 0, euro: 0 };
+      if (role === 't1') p.months[mKey].t1++;
+      if (role === 't2') p.months[mKey].t2++;
+      if (role === 'arb') p.months[mKey].a++;
+      p.months[mKey].total++;
+      p.months[mKey].euro += payout;
+
+      p.matches.push({ match: m, role, payout });
+    };
+
+    registerPersonRole(t1, 't1');
+    registerPersonRole(t2, 't2');
+    registerPersonRole(arb, 'arb');
 
     // STATISTICHE SQUADRA: no amichevoli
     if (!isFriendly) {
@@ -178,6 +243,7 @@ export function renderStatsView() {
 
   let contentHtml = '';
 
+  // 1. PANORAMICA GENERALE
   if (activeStatsTab === 'general') {
     contentHtml = `
       <div style="display: flex; flex-direction: column; gap: 16px;">
@@ -227,7 +293,7 @@ export function renderStatsView() {
               <span style="font-size: 12px; color: var(--mute); font-weight: normal;">🪑 Tav / ⚡ Arb</span>
             </h3>
             <div style="display: flex; flex-direction: column; gap: 6px;">
-              ${sortedPersons.map(([name, s]) => `
+              ${sortedPersons.slice(0, 10).map(([name, s]) => `
                 <div style="display: flex; align-items: center; justify-content: space-between; padding: 7px 10px; background: rgba(255,255,255,0.02); border-radius: 6px;">
                   <span style="font-weight: 500; font-size: 13px;">${name}</span>
                   <div style="display: flex; align-items: center; gap: 8px; font-size: 12px;">
@@ -242,14 +308,15 @@ export function renderStatsView() {
         </div>
       </div>
     `;
-  } else if (activeStatsTab === 'teams') {
+  }
+  // 2. SQUADRE & CATEGORIE
+  else if (activeStatsTab === 'teams') {
     if (selectedTeamKey && teamGroups[selectedTeamKey]) {
       const g = teamGroups[selectedTeamKey];
       const topT1 = getTop3(g.t1Counts);
       const topT2 = getTop3(g.t2Counts);
       const topArb = getTop3(g.arbCounts);
 
-      // Cronologico crescente (dal più vecchio al più recente)
       const sortedMatches = [...g.matches].sort((a, b) => {
         const dCmp = (a.date || '').localeCompare(b.date || '');
         if (dCmp !== 0) return dCmp;
@@ -266,7 +333,6 @@ export function renderStatsView() {
             ← Tutte le squadre
           </button>
 
-          <!-- Testata Dettaglio e Metriche -->
           <div style="background: rgba(255,255,255,0.03); border: 1px solid rgba(255,255,255,0.08); border-radius: 12px; padding: 20px;">
             <div style="display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 16px; border-bottom: 1px solid rgba(255,255,255,0.06); padding-bottom: 18px;">
               <div>
@@ -292,7 +358,6 @@ export function renderStatsView() {
               </div>
             </div>
 
-            <!-- Schede Bilancio e Top Ruoli -->
             <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 14px; margin-top: 16px;">
               <div style="background: rgba(255,255,255,0.02); padding: 12px 14px; border-radius: 8px;">
                 <div style="color: var(--mute); font-weight: 600; font-size: 12px; margin-bottom: 8px;">📊 Bilancio Punti</div>
@@ -339,7 +404,6 @@ export function renderStatsView() {
             </div>
           </div>
 
-          <!-- LISTA COMPLETA PARTITE -->
           <div style="background: rgba(255,255,255,0.03); border: 1px solid rgba(255,255,255,0.08); border-radius: 12px; padding: 18px;">
             <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 14px;">
               <h3 style="margin: 0; font-size: 15px; color: #fff;">Elenco Gare (dal passato al futuro)</h3>
@@ -419,34 +483,208 @@ export function renderStatsView() {
         </div>
       `;
     }
-  } else if (activeStatsTab === 'collaborators') {
-    contentHtml = `
-      <div style="background: rgba(255,255,255,0.03); border: 1px solid rgba(255,255,255,0.08); border-radius: 12px; padding: 18px;">
-        <h3 style="margin: 0 0 14px; font-size: 15px; color: #fff; display: flex; justify-content: space-between;">
-          <span>Riepilogo Presenze Collaboratori</span>
-          <span style="font-size: 12px; color: var(--mute); font-weight: normal;">🪑 Tavolo / ⚡ Arbitro</span>
-        </h3>
-        <div style="display: flex; flex-direction: column; gap: 8px;">
-          ${sortedPersons.map(([name, s]) => `
-            <div style="display: flex; align-items: center; justify-content: space-between; padding: 10px 14px; background: rgba(255,255,255,0.02); border-radius: 8px;">
-              <span style="font-weight: 500; font-size: 14px;">${name}</span>
-              <div style="display: flex; align-items: center; gap: 14px; font-size: 13px;">
-                <span style="color: var(--mute);">🪑 Tav: <b>${s.t}</b></span>
-                <span style="color: var(--mute);">⚡ Arb: <b>${s.a}</b></span>
-                <span style="font-weight: 700; color: #fff; min-width: 30px; text-align: right;">Tot: ${s.total}</span>
+  }
+  // 3. COLLABORATORI (Lista + Dettaglio singolo collaboratore)
+  else if (activeStatsTab === 'collaborators') {
+    if (selectedPersonName && personStats[selectedPersonName]) {
+      const p = personStats[selectedPersonName];
+      const oc = ocCounts[selectedPersonName] || { ap: 0, ch: 0, months: {} };
+      const molt = parseFloat(state.molt?.[selectedPersonName] || 1) || 1;
+
+      // Unisci tutti i mesi in cui il collaboratore ha gare o aperture/chiusure
+      const allMonthsSet = new Set([...Object.keys(p.months), ...Object.keys(oc.months)]);
+      const sortedMonths = Array.from(allMonthsSet).sort().reverse();
+
+      // Ordina le partite dal passato al futuro (cronologico)
+      const sortedMatches = [...p.matches].sort((a, b) => {
+        const dCmp = (a.match.date || '').localeCompare(b.match.date || '');
+        if (dCmp !== 0) return dCmp;
+        return (a.match.time || '').localeCompare(b.match.time || '');
+      });
+
+      contentHtml = `
+        <div style="display: flex; flex-direction: column; gap: 16px;">
+          <button type="button" id="personBackBtn" class="pill-btn-action" style="align-self: flex-start; cursor: pointer;">
+            ← Tutti i collaboratori
+          </button>
+
+          <!-- TESTATA DETTAGLIO COLLABORATORE -->
+          <div style="background: rgba(255,255,255,0.03); border: 1px solid rgba(255,255,255,0.08); border-radius: 12px; padding: 20px;">
+            <div style="display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 16px; border-bottom: 1px solid rgba(255,255,255,0.06); padding-bottom: 18px;">
+              <div>
+                <h2 style="margin: 0; font-size: 22px; font-weight: 800; color: #fff;">${p.name}</h2>
+                <div style="font-size: 13px; color: var(--mute); margin-top: 4px;">
+                  Moltiplicatore attivo: <b style="color: #60a5fa;">x${molt.toFixed(2)}</b> • Totale presenze: <b>${p.total}</b>
+                </div>
+              </div>
+
+              <!-- Badge Totale Compensi -->
+              <div style="text-align: right; background: rgba(34,197,94,0.1); border: 1px solid rgba(34,197,94,0.25); border-radius: 10px; padding: 10px 18px;">
+                <div style="font-size: 11px; text-transform: uppercase; color: var(--mute); font-weight: 700;">Totale Compensi</div>
+                <div style="font-size: 24px; font-weight: 800; color: #4ade80;">${p.totalEuro.toFixed(2)} €</div>
               </div>
             </div>
-          `).join('')}
+
+            <!-- Griglia Metriche Ruoli & Struttura -->
+            <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 12px; margin-top: 16px;">
+              <div style="background: rgba(255,255,255,0.02); padding: 12px; border-radius: 8px; text-align: center;">
+                <div style="font-size: 11px; color: var(--mute); text-transform: uppercase; margin-bottom: 4px;">🪑 Tavolo 1</div>
+                <div style="font-size: 20px; font-weight: 800; color: #fff;">${p.t1}</div>
+              </div>
+              <div style="background: rgba(255,255,255,0.02); padding: 12px; border-radius: 8px; text-align: center;">
+                <div style="font-size: 11px; color: var(--mute); text-transform: uppercase; margin-bottom: 4px;">🪑 Tavolo 2</div>
+                <div style="font-size: 20px; font-weight: 800; color: #fff;">${p.t2}</div>
+              </div>
+              <div style="background: rgba(255,255,255,0.02); padding: 12px; border-radius: 8px; text-align: center;">
+                <div style="font-size: 11px; color: var(--mute); text-transform: uppercase; margin-bottom: 4px;">⚡ Arbitro</div>
+                <div style="font-size: 20px; font-weight: 800; color: #fff;">${p.a}</div>
+              </div>
+              <div style="background: rgba(255,255,255,0.02); padding: 12px; border-radius: 8px; text-align: center;">
+                <div style="font-size: 11px; color: var(--mute); text-transform: uppercase; margin-bottom: 4px;">🔑 Aperture</div>
+                <div style="font-size: 20px; font-weight: 800; color: #60a5fa;">${oc.ap}</div>
+              </div>
+              <div style="background: rgba(255,255,255,0.02); padding: 12px; border-radius: 8px; text-align: center;">
+                <div style="font-size: 11px; color: var(--mute); text-transform: uppercase; margin-bottom: 4px;">🔒 Chiusure</div>
+                <div style="font-size: 20px; font-weight: 800; color: #f59e0b;">${oc.ch}</div>
+              </div>
+            </div>
+          </div>
+
+          <!-- SPACCATO PER MESE -->
+          <div style="background: rgba(255,255,255,0.03); border: 1px solid rgba(255,255,255,0.08); border-radius: 12px; padding: 18px;">
+            <h3 style="margin: 0 0 14px; font-size: 15px; color: #fff;">Riepilogo Compensi &amp; Turni per Mese</h3>
+            
+            <div style="display: flex; flex-direction: column; gap: 8px;">
+              ${sortedMonths.map(mStr => {
+                const pM = p.months[mStr] || { t1: 0, t2: 0, a: 0, total: 0, euro: 0 };
+                const ocM = oc.months[mStr] || { ap: 0, ch: 0 };
+                const mDate = new Date(mStr + '-15T12:00');
+                const mLabel = mDate.toLocaleDateString('it-IT', { month: 'long', year: 'numeric' });
+
+                return `
+                  <div style="display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; padding: 10px 14px; background: rgba(255,255,255,0.02); border-radius: 8px; border: 1px solid rgba(255,255,255,0.04); gap: 10px;">
+                    <div>
+                      <div style="font-size: 14px; font-weight: 600; color: #fff; text-transform: capitalize;">${mLabel}</div>
+                      <div style="font-size: 12px; color: var(--mute); margin-top: 2px;">
+                        ${pM.total} gare (🪑 ${pM.t1 + pM.t2} tav • ⚡ ${pM.a} arb)${ocM.ap || ocM.ch ? ` • 🔑 ${ocM.ap} ap / 🔒 ${ocM.ch} ch` : ''}
+                      </div>
+                    </div>
+                    <div style="font-size: 15px; font-weight: 800; color: #4ade80;">
+                      ${pM.euro.toFixed(2)} €
+                    </div>
+                  </div>
+                `;
+              }).join('')}
+            </div>
+          </div>
+
+          <!-- ELENCO CRONOLOGICO PARTITE DEL COLLABORATORE -->
+          <div style="background: rgba(255,255,255,0.03); border: 1px solid rgba(255,255,255,0.08); border-radius: 12px; padding: 18px;">
+            <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 14px;">
+              <h3 style="margin: 0; font-size: 15px; color: #fff;">Tutte le Gare Assegnate</h3>
+              <span style="font-size: 12px; color: var(--mute);">${sortedMatches.length} gare</span>
+            </div>
+
+            <div style="display: flex; flex-direction: column; gap: 8px;">
+              ${sortedMatches.map(item => {
+                const m = item.match;
+                const parsed = parseScore(m.score);
+                const hasScore = !!(m.score && m.score.trim());
+                const hasFile = !!(m.fileData);
+
+                let badgeHtml = `<span style="background: rgba(255,255,255,0.06); color: var(--mute); border-radius: 4px; padding: 4px 8px; font-size: 12px; font-weight: 700;">-</span>`;
+                if (parsed) {
+                  if (parsed.outcome === 'vinta') {
+                    badgeHtml = `<span style="background: rgba(34,197,94,0.15); color: #4ade80; border: 1px solid rgba(34,197,94,0.3); border-radius: 4px; padding: 4px 8px; font-size: 12px; font-weight: 700;">V</span>`;
+                  } else if (parsed.outcome === 'persa') {
+                    badgeHtml = `<span style="background: rgba(239,68,68,0.15); color: #f87171; border: 1px solid rgba(239,68,68,0.3); border-radius: 4px; padding: 4px 8px; font-size: 12px; font-weight: 700;">P</span>`;
+                  }
+                }
+
+                const fileBtnHtml = hasFile
+                  ? `<button type="button" class="pill-btn-sm" data-statfile="${m.id}" title="Apri referto allegato" style="padding: 5px 10px; cursor: pointer; background: rgba(59,130,246,0.2); border: 1px solid rgba(59,130,246,0.4); color: #93c5fd; font-size: 14px;">📄 Referto</button>`
+                  : `<span style="padding: 5px 10px; opacity: 0.25; font-size: 14px; user-select: none;" title="Nessun referto allegato">📄 Referto</span>`;
+
+                const dateFmt = m.date ? new Date(m.date + 'T12:00').toLocaleDateString('it-IT', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' }) : '';
+                
+                const roleLabels = { t1: '🪑 Tavolo 1', t2: '🪑 Tavolo 2', arb: '⚡ Arbitro' };
+                const roleLabel = roleLabels[item.role] || item.role;
+
+                return `
+                  <div style="display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; padding: 10px 14px; background: rgba(255,255,255,0.02); border-radius: 8px; border: 1px solid rgba(255,255,255,0.04); gap: 12px;">
+                    
+                    <div style="flex: 1 1 300px; min-width: 220px;">
+                      <div style="font-size: 14px; font-weight: 600; color: #fff;">
+                        ${m.title || 'Partita'}
+                      </div>
+                      <div style="display: flex; align-items: center; gap: 10px; flex-wrap: wrap; font-size: 12px; color: var(--mute); margin-top: 4px;">
+                        <span>📅 ${dateFmt} ${m.time ? '• ' + m.time : ''}</span>
+                        <span>•</span>
+                        <span style="color: #60a5fa; font-weight: 600;">${roleLabel}</span>
+                        ${m.cat ? `<span>(${m.cat})</span>` : ''}
+                      </div>
+                    </div>
+
+                    <div style="display: flex; align-items: center; gap: 10px;">
+                      ${badgeHtml}
+                      <span style="font-size: 13px; font-weight: 700; color: #fff; min-width: 56px; text-align: center;">
+                        ${hasScore ? m.score.trim() : '<span style="color:var(--mute); font-weight:normal;">Da giocare</span>'}
+                      </span>
+                    </div>
+
+                    <div style="display: flex; align-items: center; gap: 10px; flex-shrink: 0;">
+                      <span style="font-size: 13px; font-weight: 700; color: #4ade80; min-width: 50px; text-align: right;">
+                        +${item.payout.toFixed(2)} €
+                      </span>
+                      ${fileBtnHtml}
+                    </div>
+
+                  </div>
+                `;
+              }).join('')}
+            </div>
+          </div>
+
         </div>
-      </div>
-    `;
+      `;
+    } else {
+      contentHtml = `
+        <div style="background: rgba(255,255,255,0.03); border: 1px solid rgba(255,255,255,0.08); border-radius: 12px; padding: 18px;">
+          <h3 style="margin: 0 0 14px; font-size: 15px; color: #fff; display: flex; justify-content: space-between;">
+            <span>Riepilogo Presenze Collaboratori</span>
+            <span style="font-size: 12px; color: var(--mute); font-weight: normal;">Clicca per visualizzare la scheda</span>
+          </h3>
+          <div style="display: flex; flex-direction: column; gap: 8px;">
+            ${sortedPersons.map(([name, s]) => {
+              const molt = parseFloat(state.molt?.[name] || 1) || 1;
+              return `
+                <div style="display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; padding: 10px 14px; background: rgba(255,255,255,0.02); border-radius: 8px; border: 1px solid rgba(255,255,255,0.04); gap: 10px;">
+                  <div>
+                    <span style="font-weight: 600; font-size: 14px; color: #fff;">${name}</span>
+                    <span style="font-size: 12px; color: var(--mute); margin-left: 8px;">(x${molt.toFixed(2)})</span>
+                  </div>
+                  <div style="display: flex; align-items: center; gap: 14px; font-size: 13px;">
+                    <span style="color: var(--mute);">🪑 Tav: <b>${s.t}</b></span>
+                    <span style="color: var(--mute);">⚡ Arb: <b>${s.a}</b></span>
+                    <span style="font-weight: 700; color: #4ade80;">${s.totalEuro.toFixed(2)} €</span>
+                    <button type="button" class="pill-btn-sm" data-persondetail="${encodeURIComponent(name)}" style="cursor: pointer;" title="Apri scheda completa">
+                      Scheda ➔
+                    </button>
+                  </div>
+                </div>
+              `;
+            }).join('')}
+          </div>
+        </div>
+      `;
+    }
   }
 
-  // Layout a scorrimento libero con padding-bottom di respiro (80px)
+  // Layout contenitore a tutta larghezza con padding di respiro in fondo
   container.innerHTML = `
     <div style="display: flex; flex-wrap: wrap; gap: 20px; width: 100%; max-width: 1400px; margin: 0 auto; align-items: flex-start; padding-bottom: 80px;">
       
-      <!-- MENU COLONNA LATERALE (sticky) -->
+      <!-- MENU COLONNA LATERALE -->
       <aside style="flex: 0 0 210px; min-width: 190px; display: flex; flex-direction: column; gap: 6px; position: sticky; top: 16px;">
         <div style="font-size: 11px; font-weight: 700; color: var(--mute); text-transform: uppercase; margin-bottom: 4px; padding-left: 8px;">
           Sezioni
@@ -470,19 +708,28 @@ export function renderStatsView() {
     </div>
   `;
 
-  // Listener per cambio tab
+  // Listener navigazione schede laterali
   container.querySelectorAll('[data-navtab]').forEach(btn => {
     btn.addEventListener('click', () => {
       activeStatsTab = btn.dataset.navtab;
       selectedTeamKey = null;
+      selectedPersonName = null;
       renderStatsView();
     });
   });
 
-  // Listener apertura dettaglio squadra
+  // Listener apertura squadra
   container.querySelectorAll('[data-teamdetail]').forEach(btn => {
     btn.addEventListener('click', () => {
       selectedTeamKey = decodeURIComponent(btn.dataset.teamdetail);
+      renderStatsView();
+    });
+  });
+
+  // Listener apertura collaboratore
+  container.querySelectorAll('[data-persondetail]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      selectedPersonName = decodeURIComponent(btn.dataset.persondetail);
       renderStatsView();
     });
   });
@@ -499,9 +746,14 @@ export function renderStatsView() {
     });
   });
 
-  // Listener ritorno a tutte le squadre
+  // Listener pulsanti indietro
   document.getElementById('teamBackBtn')?.addEventListener('click', () => {
     selectedTeamKey = null;
+    renderStatsView();
+  });
+
+  document.getElementById('personBackBtn')?.addEventListener('click', () => {
+    selectedPersonName = null;
     renderStatsView();
   });
 }
