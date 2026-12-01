@@ -780,8 +780,8 @@ export function renderStatsView() {
                   : `<span style="padding: 5px 10px; opacity: 0.25; font-size: 14px; user-select: none;" title="Nessun referto allegato">📄 Referto</span>`;
 
                 const friendlyBadge = m.friendly
-                  ? `<span style="background: rgba(96, 165, 250, 0.15); color: #60a5fa; border: 1px solid rgba(96, 165, 250, 0.35); border-radius: 4px; padding: 2px 7px; font-size: 11px; font-weight: 700; margin-left: 8px;">🤝 Amichevole</span>`
-                  : '';
+  ? `<span style="background: rgba(168, 85, 247, 0.15); color: #c084fc; border: 1px solid rgba(168, 85, 247, 0.35); border-radius: 4px; padding: 2px 7px; font-size: 11px; font-weight: 700; margin-left: 8px;" title="Amichevole">A</span>`
+  : '';
 
                 const dateFmt = m.date ? new Date(m.date + 'T12:00').toLocaleDateString('it-IT', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' }) : '';
                 const roleLabels = { t1: '🪑 Tavolo 1', t2: '🪑 Tavolo 2', arb: '⚡ Arbitro' };
