@@ -141,7 +141,6 @@ export async function cloudPushNow() {
   setSyncVisualState('orange');
 
   try {
-    // 1. Controllo di concorrenza ottimistica: verifichiamo che nessuno abbia salvato dopo la nostra ultima lettura
     if (lastSyncedUpdatedAt) {
       const { data: checkData, error: checkError } = await sb
         .from('partite_board')
@@ -152,12 +151,10 @@ export async function cloudPushNow() {
       if (!checkError && checkData && checkData.updated_at) {
         const remoteTime = new Date(checkData.updated_at).getTime();
         const localTime = new Date(lastSyncedUpdatedAt).getTime();
-        // Conflitto rilevato: se la versione remota è più recente di oltre 2 secondi
         if (remoteTime > localTime + 2000) {
           console.warn('Conflitto rilevato: la versione sul Cloud è più recente.');
           setSyncVisualState('red', 'Conflitto: dati modificati altrove');
           isPushing = false;
-          // Eseguiamo un pull sicuro per allineare i dati
           await cloudPullSafe(false);
           return false;
         }
@@ -229,7 +226,6 @@ export async function cloudPullSafe(silent) {
   }
 }
 
-// Auto-retry quando torna la connessione Internet
 window.addEventListener('online', () => {
   if (state.isDirty && !state.READONLY) {
     cloudPushNow();
@@ -265,25 +261,31 @@ export function setupSupabaseRealtime({ isModalOpen, onRealtimeUpdate }) {
 
 // Recupera la nota del mese (es: "2026-11")
 export async function getMonthNote(monthKey) {
+  if (!sb) return localStorage.getItem('month_note_' + monthKey) || '';
   try {
-    const { data, error } = await supabase
+    const { data, error } = await sb
       .from('month_notes')
       .select('content')
       .eq('month', monthKey)
       .maybeSingle();
 
     if (error) throw error;
-    return data ? data.content : '';
+    return data ? (data.content || '') : '';
   } catch (err) {
     console.error('Errore getMonthNote:', err);
-    return '';
+    return localStorage.getItem('month_note_' + monthKey) || '';
   }
 }
 
-// Salva o aggiorna la nota con debounce
+// Salva o aggiorna la nota
 export async function saveMonthNote(monthKey, content) {
   try {
-    const { error } = await supabase
+    localStorage.setItem('month_note_' + monthKey, content);
+  } catch (_) {}
+
+  if (!sb) return;
+  try {
+    const { error } = await sb
       .from('month_notes')
       .upsert(
         { month: monthKey, content, updated_at: new Date().toISOString() },
