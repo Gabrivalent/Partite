@@ -29,7 +29,7 @@ function cleanName(raw) {
     .join(' ');
 }
 
-// Calcolo robusto esito e punti
+// Calcolo esito e punti
 function parseScore(scoreStr) {
   if (!scoreStr || typeof scoreStr !== 'string') return null;
   const match = scoreStr.match(/(\d+)\s*[-–—:]\s*(\d+)/);
@@ -203,7 +203,7 @@ export function renderStatsView() {
         <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 16px;">
           <div style="background: rgba(255,255,255,0.03); border: 1px solid rgba(255,255,255,0.08); border-radius: 12px; padding: 16px;">
             <h3 style="margin: 0 0 14px; font-size: 15px; color: #fff;">Distribuzione Categorie</h3>
-            <div style="display: flex; flex-direction: column; gap: 10px; max-height: 480px; overflow-y: auto; padding-right: 4px;">
+            <div style="display: flex; flex-direction: column; gap: 10px;">
               ${sortedCats.map(([cat, count]) => {
                 const pct = Math.round((count / (totalMatches || 1)) * 100);
                 return `
@@ -226,7 +226,7 @@ export function renderStatsView() {
               <span>Classifica Collaboratori</span>
               <span style="font-size: 12px; color: var(--mute); font-weight: normal;">🪑 Tav / ⚡ Arb</span>
             </h3>
-            <div style="display: flex; flex-direction: column; gap: 6px; max-height: 480px; overflow-y: auto; padding-right: 4px;">
+            <div style="display: flex; flex-direction: column; gap: 6px;">
               ${sortedPersons.map(([name, s]) => `
                 <div style="display: flex; align-items: center; justify-content: space-between; padding: 7px 10px; background: rgba(255,255,255,0.02); border-radius: 6px;">
                   <span style="font-weight: 500; font-size: 13px;">${name}</span>
@@ -249,7 +249,7 @@ export function renderStatsView() {
       const topT2 = getTop3(g.t2Counts);
       const topArb = getTop3(g.arbCounts);
 
-      // Ordine cronologico: dalla più VECCHIA alla più NUOVA
+      // Cronologico crescente (dal più vecchio al più recente)
       const sortedMatches = [...g.matches].sort((a, b) => {
         const dCmp = (a.date || '').localeCompare(b.date || '');
         if (dCmp !== 0) return dCmp;
@@ -292,10 +292,8 @@ export function renderStatsView() {
               </div>
             </div>
 
-            <!-- Schede Punti e Top Ruoli (3 colonne piene) -->
+            <!-- Schede Bilancio e Top Ruoli -->
             <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 14px; margin-top: 16px;">
-              
-              <!-- Punti Fatti e Subiti -->
               <div style="background: rgba(255,255,255,0.02); padding: 12px 14px; border-radius: 8px;">
                 <div style="color: var(--mute); font-weight: 600; font-size: 12px; margin-bottom: 8px;">📊 Bilancio Punti</div>
                 <div style="display: flex; justify-content: space-between; font-size: 13px; margin-bottom: 4px;">
@@ -312,7 +310,6 @@ export function renderStatsView() {
                 </div>
               </div>
 
-              <!-- Top Tavolo 1 -->
               <div style="background: rgba(255,255,255,0.02); padding: 12px 14px; border-radius: 8px;">
                 <div style="color: var(--mute); font-weight: 600; font-size: 12px; margin-bottom: 8px;">🪑 Top Tavolo 1</div>
                 ${topT1.length ? topT1.map(([n, c]) => `
@@ -322,7 +319,6 @@ export function renderStatsView() {
                 `).join('') : '<span style="color: var(--mute); font-size: 12px;">Nessuno</span>'}
               </div>
 
-              <!-- Top Tavolo 2 -->
               <div style="background: rgba(255,255,255,0.02); padding: 12px 14px; border-radius: 8px;">
                 <div style="color: var(--mute); font-weight: 600; font-size: 12px; margin-bottom: 8px;">🪑 Top Tavolo 2</div>
                 ${topT2.length ? topT2.map(([n, c]) => `
@@ -332,7 +328,6 @@ export function renderStatsView() {
                 `).join('') : '<span style="color: var(--mute); font-size: 12px;">Nessuno</span>'}
               </div>
 
-              <!-- Top Arbitro -->
               <div style="background: rgba(255,255,255,0.02); padding: 12px 14px; border-radius: 8px;">
                 <div style="color: var(--mute); font-weight: 600; font-size: 12px; margin-bottom: 8px;">⚡ Top Arbitro</div>
                 ${topArb.length ? topArb.map(([n, c]) => `
@@ -341,18 +336,17 @@ export function renderStatsView() {
                   </div>
                 `).join('') : '<span style="color: var(--mute); font-size: 12px;">Nessuno</span>'}
               </div>
-
             </div>
           </div>
 
-          <!-- LISTA COMPLETA PARTITE (cronologico, riempimento pieno) -->
+          <!-- LISTA COMPLETA PARTITE -->
           <div style="background: rgba(255,255,255,0.03); border: 1px solid rgba(255,255,255,0.08); border-radius: 12px; padding: 18px;">
             <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 14px;">
               <h3 style="margin: 0; font-size: 15px; color: #fff;">Elenco Gare (dal passato al futuro)</h3>
               <span style="font-size: 12px; color: var(--mute);">${sortedMatches.length} partite</span>
             </div>
 
-            <div style="display: flex; flex-direction: column; gap: 8px; max-height: calc(100vh - 360px); min-height: 280px; overflow-y: auto; padding-right: 6px;">
+            <div style="display: flex; flex-direction: column; gap: 8px;">
               ${sortedMatches.map(m => {
                 const parsed = parseScore(m.score);
                 const hasScore = !!(m.score && m.score.trim());
@@ -373,15 +367,12 @@ export function renderStatsView() {
 
                 const dateFmt = m.date ? new Date(m.date + 'T12:00').toLocaleDateString('it-IT', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' }) : '';
 
-                // Turni designati per arricchire la riga
                 const t1Str = cleanName(m.t1);
                 const t2Str = cleanName(m.t2);
                 const arbStr = cleanName(m.arb);
 
                 return `
                   <div style="display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; padding: 10px 14px; background: rgba(255,255,255,0.02); border-radius: 8px; border: 1px solid rgba(255,255,255,0.04); gap: 12px;">
-                    
-                    <!-- Squadra, Data & Turni -->
                     <div style="flex: 1 1 300px; min-width: 220px;">
                       <div style="font-size: 14px; font-weight: 600; color: #fff;">
                         ${m.title || 'Partita'}
@@ -393,7 +384,6 @@ export function renderStatsView() {
                       </div>
                     </div>
 
-                    <!-- Esito e Punteggio -->
                     <div style="display: flex; align-items: center; gap: 10px;">
                       ${badgeHtml}
                       <span style="font-size: 13px; font-weight: 700; color: #fff; min-width: 56px; text-align: center;">
@@ -401,11 +391,9 @@ export function renderStatsView() {
                       </span>
                     </div>
 
-                    <!-- Tasto Referto -->
                     <div style="flex-shrink: 0;">
                       ${fileBtnHtml}
                     </div>
-
                   </div>
                 `;
               }).join('')}
@@ -416,7 +404,7 @@ export function renderStatsView() {
       `;
     } else {
       contentHtml = `
-        <div style="display: flex; flex-direction: column; gap: 8px; max-height: calc(100vh - 160px); overflow-y: auto; padding-right: 6px;">
+        <div style="display: flex; flex-direction: column; gap: 8px;">
           ${sortedTeams.map(t => `
             <div style="display: flex; align-items: center; justify-content: space-between; padding: 12px 16px; background: rgba(255,255,255,0.03); border: 1px solid rgba(255,255,255,0.06); border-radius: 10px;">
               <div>
@@ -438,7 +426,7 @@ export function renderStatsView() {
           <span>Riepilogo Presenze Collaboratori</span>
           <span style="font-size: 12px; color: var(--mute); font-weight: normal;">🪑 Tavolo / ⚡ Arbitro</span>
         </h3>
-        <div style="display: flex; flex-direction: column; gap: 8px; max-height: calc(100vh - 210px); overflow-y: auto; padding-right: 6px;">
+        <div style="display: flex; flex-direction: column; gap: 8px;">
           ${sortedPersons.map(([name, s]) => `
             <div style="display: flex; align-items: center; justify-content: space-between; padding: 10px 14px; background: rgba(255,255,255,0.02); border-radius: 8px;">
               <span style="font-weight: 500; font-size: 14px;">${name}</span>
@@ -454,12 +442,12 @@ export function renderStatsView() {
     `;
   }
 
-  // Layout a larghezza piena
+  // Layout a scorrimento libero con padding-bottom di respiro (80px)
   container.innerHTML = `
-    <div style="display: flex; flex-wrap: wrap; gap: 20px; width: 100%; max-width: 1400px; margin: 0 auto; align-items: flex-start;">
+    <div style="display: flex; flex-wrap: wrap; gap: 20px; width: 100%; max-width: 1400px; margin: 0 auto; align-items: flex-start; padding-bottom: 80px;">
       
-      <!-- MENU COLONNA LATERALE -->
-      <aside style="flex: 0 0 210px; min-width: 190px; display: flex; flex-direction: column; gap: 6px; position: sticky; top: 12px;">
+      <!-- MENU COLONNA LATERALE (sticky) -->
+      <aside style="flex: 0 0 210px; min-width: 190px; display: flex; flex-direction: column; gap: 6px; position: sticky; top: 16px;">
         <div style="font-size: 11px; font-weight: 700; color: var(--mute); text-transform: uppercase; margin-bottom: 4px; padding-left: 8px;">
           Sezioni
         </div>
