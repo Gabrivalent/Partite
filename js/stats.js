@@ -31,7 +31,6 @@ function cleanName(raw) {
     .join(' ');
 }
 
-// Verifica rinvio / cancellazione
 function getMatchCancellationType(m) {
   if (!m) return null;
   if (m.cancellata || m.annullata) return 'annullata';
@@ -48,7 +47,6 @@ function getMatchCancellationType(m) {
   return null;
 }
 
-// Verifica se la partita è chiusa / disputata
 function isMatchClosed(m) {
   if (!m) return false;
   if (getMatchCancellationType(m)) return false;
@@ -63,7 +61,6 @@ function isMatchClosed(m) {
   return false;
 }
 
-// Parser esito (numerico o V/P esplicito)
 function getMatchResult(m, bypassClosedCheck = false) {
   if (!m) return { outcome: 'da_giocare', home: null, away: null, hasScore: false };
 
@@ -271,6 +268,8 @@ export function renderStatsView() {
       a: 0,
       ap: 0,
       ch: 0,
+      vinte: 0,
+      perse: 0,
       total: 0,
       totalEuro: 0,
       months: {},
@@ -279,7 +278,7 @@ export function renderStatsView() {
     return personStats[name];
   };
 
-  // Aperture e Chiusure: 10€ fisse
+  // Aperture e Chiusure
   Object.entries(dayMeta).forEach(([dateStr, meta]) => {
     const mKey = dateStr.slice(0, 7);
 
@@ -347,6 +346,9 @@ export function renderStatsView() {
         p.total++;
         p.totalEuro += payout;
 
+        if (res.outcome === 'vinta') p.vinte++;
+        else if (res.outcome === 'persa') p.perse++;
+
         p.months[mKey] ??= { t1: 0, t2: 0, a: 0, ap: 0, ch: 0, total: 0, euro: 0 };
         if (role === 't1') p.months[mKey].t1++;
         if (role === 't2') p.months[mKey].t2++;
@@ -362,7 +364,7 @@ export function renderStatsView() {
     registerMatchRole(t2, 't2');
     registerMatchRole(arb, 'arb');
 
-    // Statistiche squadra (solo gare ufficiali disputate)
+    // Statistiche squadra
     if (!isFriendly && !isCancelled && isClosed) {
       const homeTeam = extractHomeTeam(m.title);
       const groupKey = m.cat ? `${homeTeam} (${m.cat.trim()})` : homeTeam;
@@ -600,8 +602,8 @@ export function renderStatsView() {
                   : `<span style="padding: 5px 10px; opacity: 0.25; font-size: 14px; user-select: none;" title="Nessun referto allegato">📄 Referto</span>`;
 
                 const friendlyBadge = m.friendly
-  ? `<span style="background: rgba(168, 85, 247, 0.15); color: #c084fc; border: 1px solid rgba(168, 85, 247, 0.35); border-radius: 4px; padding: 2px 7px; font-size: 11px; font-weight: 700; margin-left: 8px;" title="Amichevole">A</span>`
-  : '';
+                  ? `<span style="background: rgba(168, 85, 247, 0.15); color: #c084fc; border: 1px solid rgba(168, 85, 247, 0.35); border-radius: 4px; padding: 2px 7px; font-size: 11px; font-weight: 700; margin-left: 8px;" title="Amichevole">A</span>`
+                  : '';
 
                 const dateFmt = m.date ? new Date(m.date + 'T12:00').toLocaleDateString('it-IT', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' }) : '';
                 const t1Str = cleanName(m.t1);
@@ -679,6 +681,8 @@ export function renderStatsView() {
           <!-- TESTATA DETTAGLIO COLLABORATORE -->
           <div style="background: rgba(255,255,255,0.03); border: 1px solid rgba(255,255,255,0.08); border-radius: 12px; padding: 20px;">
             <div style="display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 16px; border-bottom: 1px solid rgba(255,255,255,0.06); padding-bottom: 18px;">
+              
+              <!-- A Sinistra: Nome, Moltiplicatore e Info quote -->
               <div>
                 <h2 style="margin: 0; font-size: 22px; font-weight: 800; color: #fff;">${p.name}</h2>
                 <div style="display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--mute); margin-top: 6px;">
@@ -688,14 +692,26 @@ export function renderStatsView() {
                 </div>
               </div>
 
-              <!-- Badge Totale Compensi -->
+              <!-- Al Centro: Totale Vinte e Totale Perse -->
+              <div style="display: flex; align-items: center; gap: 10px; margin: 0 auto 0 24px;">
+                <div style="display: flex; align-items: center; gap: 8px; background: rgba(34,197,94,0.1); border: 1px solid rgba(34,197,94,0.25); border-radius: 10px; padding: 8px 14px;">
+                  <span style="font-size: 12px; font-weight: 700; color: var(--mute); text-transform: uppercase;">Vinte</span>
+                  <span style="font-size: 18px; font-weight: 800; color: #4ade80;">${p.vinte}</span>
+                </div>
+                <div style="display: flex; align-items: center; gap: 8px; background: rgba(239,68,68,0.1); border: 1px solid rgba(239,68,68,0.25); border-radius: 10px; padding: 8px 14px;">
+                  <span style="font-size: 12px; font-weight: 700; color: var(--mute); text-transform: uppercase;">Perse</span>
+                  <span style="font-size: 18px; font-weight: 800; color: #f87171;">${p.perse}</span>
+                </div>
+              </div>
+
+              <!-- A Destra: Badge Totale Compensi -->
               <div style="text-align: right; background: rgba(34,197,94,0.1); border: 1px solid rgba(34,197,94,0.25); border-radius: 10px; padding: 10px 18px;">
                 <div style="font-size: 11px; text-transform: uppercase; color: var(--mute); font-weight: 700;">Totale Compensi</div>
                 <div style="font-size: 24px; font-weight: 800; color: #4ade80;">${p.totalEuro.toFixed(2)} €</div>
               </div>
             </div>
 
-            <!-- Griglia Metriche -->
+            <!-- Griglia Metriche Ruoli -->
             <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 12px; margin-top: 16px;">
               <div style="background: rgba(255,255,255,0.02); padding: 12px; border-radius: 8px; text-align: center;">
                 <div style="font-size: 11px; color: var(--mute); text-transform: uppercase; margin-bottom: 4px;">🪑 Tavolo 1</div>
@@ -780,8 +796,8 @@ export function renderStatsView() {
                   : `<span style="padding: 5px 10px; opacity: 0.25; font-size: 14px; user-select: none;" title="Nessun referto allegato">📄 Referto</span>`;
 
                 const friendlyBadge = m.friendly
-  ? `<span style="background: rgba(168, 85, 247, 0.15); color: #c084fc; border: 1px solid rgba(168, 85, 247, 0.35); border-radius: 4px; padding: 2px 7px; font-size: 11px; font-weight: 700; margin-left: 8px;" title="Amichevole">A</span>`
-  : '';
+                  ? `<span style="background: rgba(168, 85, 247, 0.15); color: #c084fc; border: 1px solid rgba(168, 85, 247, 0.35); border-radius: 4px; padding: 2px 7px; font-size: 11px; font-weight: 700; margin-left: 8px;" title="Amichevole">A</span>`
+                  : '';
 
                 const dateFmt = m.date ? new Date(m.date + 'T12:00').toLocaleDateString('it-IT', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' }) : '';
                 const roleLabels = { t1: '🪑 Tavolo 1', t2: '🪑 Tavolo 2', arb: '⚡ Arbitro' };
@@ -860,7 +876,7 @@ export function renderStatsView() {
     <div style="display: flex; flex-wrap: wrap; gap: 20px; width: 100%; max-width: 1400px; margin: 0 auto; align-items: flex-start; padding-bottom: 80px;">
       
       <!-- MENU LATERALE -->
-      <aside style="flex: 0 0 210px; min-width: 190px; display: flex; flex-direction: column; gap: 6px; position: sticky; top: 16px;">
+      <aside style="flex: 0 0 210px; min-width: 190px; display: flex; flex-direction: column; gap: 6px;">
         <div style="font-size: 11px; font-weight: 700; color: var(--mute); text-transform: uppercase; margin-bottom: 4px; padding-left: 8px;">
           Sezioni
         </div>
