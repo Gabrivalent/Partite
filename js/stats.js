@@ -31,7 +31,7 @@ function cleanName(raw) {
     .join(' ');
 }
 
-// Rileva lo stato di rinvio o cancellazione distinguendone la tipologia
+// Verifica rinvio / cancellazione
 function getMatchCancellationType(m) {
   if (!m) return null;
   if (m.cancellata || m.annullata) return 'annullata';
@@ -46,6 +46,63 @@ function getMatchCancellationType(m) {
   if (textCheck.includes('(rinviata)') || textCheck.includes('(sospesa)')) return 'rinviata';
 
   return null;
+}
+
+// Verifica se la partita è chiusa / disputata
+function isMatchClosed(m) {
+  if (!m) return false;
+  if (getMatchCancellationType(m)) return false;
+
+  if (m.closed === true || m.chiusa === true || m.done === true || m.completed === true) return true;
+  if (m.ghost === true || m.check === true || m.checked === true) return true;
+  if ((m.status || '').toLowerCase().trim() === 'chiusa') return true;
+
+  const res = getMatchResult(m, true);
+  if (res && res.outcome !== 'da_giocare') return true;
+
+  return false;
+}
+
+// Parser esito (numerico o V/P esplicito)
+function getMatchResult(m, bypassClosedCheck = false) {
+  if (!m) return { outcome: 'da_giocare', home: null, away: null, hasScore: false };
+
+  if (!bypassClosedCheck) {
+    const isClosed = (m.closed === true || m.chiusa === true || m.done === true || m.completed === true || m.ghost === true || m.check === true || m.checked === true || (m.status || '').toLowerCase().trim() === 'chiusa');
+    const hasRawScore = !!(m.score && m.score.trim());
+    const hasExplicitOutcome = !!(m.outcome || m.result || m.esito);
+    if (!isClosed && !hasRawScore && !hasExplicitOutcome) {
+      return { outcome: 'da_giocare', home: null, away: null, hasScore: false };
+    }
+  }
+
+  if (m.score && typeof m.score === 'string') {
+    const match = m.score.match(/(\d+)\s*[-–—:]\s*(\d+)/);
+    if (match) {
+      const home = parseInt(match[1], 10);
+      const away = parseInt(match[2], 10);
+      if (!isNaN(home) && !isNaN(away)) {
+        if (home > away) return { outcome: 'vinta', home, away, hasScore: true };
+        if (home < away) return { outcome: 'persa', home, away, hasScore: true };
+        return { outcome: 'pareggio', home, away, hasScore: true };
+      }
+    }
+  }
+
+  const candidateStrings = [m.outcome, m.result, m.esito, m.score, m.status]
+    .filter(Boolean)
+    .map(s => String(s).toLowerCase().trim());
+
+  for (const str of candidateStrings) {
+    if (str === 'v' || str === 'vinta' || str === 'win' || str.startsWith('vin')) {
+      return { outcome: 'vinta', home: null, away: null, hasScore: false };
+    }
+    if (str === 'p' || str === 'persa' || str === 'loss' || str.startsWith('per')) {
+      return { outcome: 'persa', home: null, away: null, hasScore: false };
+    }
+  }
+
+  return { outcome: 'da_giocare', home: null, away: null, hasScore: false };
 }
 
 function getPersonMultiplier(name) {
@@ -146,33 +203,6 @@ function showMultiplierModal(name, currentValue, onSave) {
     if (e.key === 'Enter') confirmAction();
     if (e.key === 'Escape') close();
   });
-}
-
-function getMatchResult(m) {
-  if (!m) return null;
-
-  if (m.score && typeof m.score === 'string') {
-    const match = m.score.match(/(\d+)\s*[-–—:]\s*(\d+)/);
-    if (match) {
-      const home = parseInt(match[1], 10);
-      const away = parseInt(match[2], 10);
-      if (!isNaN(home) && !isNaN(away)) {
-        if (home > away) return { outcome: 'vinta', home, away, hasScore: true };
-        if (home < away) return { outcome: 'persa', home, away, hasScore: true };
-        return { outcome: 'pareggio', home, away, hasScore: true };
-      }
-    }
-  }
-
-  const rawOutcome = (m.outcome || m.result || m.esito || '').toString().toLowerCase().trim();
-  if (rawOutcome.includes('vin') || rawOutcome === 'v') {
-    return { outcome: 'vinta', home: null, away: null, hasScore: false };
-  }
-  if (rawOutcome.includes('per') || rawOutcome === 'p') {
-    return { outcome: 'persa', home: null, away: null, hasScore: false };
-  }
-
-  return { outcome: 'da_giocare', home: null, away: null, hasScore: false };
 }
 
 function renderPieChartSVG(vinte, perse, incomplete, size = 64) {
@@ -281,8 +311,9 @@ export function renderStatsView() {
   // Partite
   items.forEach(m => {
     const isFriendly = !!m.friendly;
-    const cancelType = getMatchCancellationType(m); // 'annullata' | 'rinviata' | null
+    const cancelType = getMatchCancellationType(m);
     const isCancelled = !!cancelType;
+    const isClosed = isMatchClosed(m);
 
     if (isFriendly) friendlyCount++;
 
@@ -305,10 +336,11 @@ export function renderStatsView() {
     const registerMatchRole = (name, role) => {
       if (!name) return;
       const p = initPerson(name);
-      
-      const payout = isCancelled ? 0 : (BASE_MATCH_RATE * p.molt);
 
-      if (!isCancelled) {
+      const isPayable = isClosed && !isCancelled;
+      const payout = isPayable ? (BASE_MATCH_RATE * p.molt) : 0;
+
+      if (isPayable) {
         if (role === 't1') { p.t1++; p.t++; }
         if (role === 't2') { p.t2++; p.t++; }
         if (role === 'arb') { p.a++; }
@@ -323,15 +355,15 @@ export function renderStatsView() {
         p.months[mKey].euro += payout;
       }
 
-      p.matches.push({ match: m, role, payout, result: res, cancelType });
+      p.matches.push({ match: m, role, payout, result: res, cancelType, isClosed, isFriendly });
     };
 
     registerMatchRole(t1, 't1');
     registerMatchRole(t2, 't2');
     registerMatchRole(arb, 'arb');
 
-    // Statistiche squadra (solo gare ufficiali attive)
-    if (!isFriendly && !isCancelled) {
+    // Statistiche squadra (solo gare ufficiali disputate)
+    if (!isFriendly && !isCancelled && isClosed) {
       const homeTeam = extractHomeTeam(m.title);
       const groupKey = m.cat ? `${homeTeam} (${m.cat.trim()})` : homeTeam;
 
@@ -354,7 +386,7 @@ export function renderStatsView() {
 
       const g = teamGroups[groupKey];
       g.total++;
-      g.matches.push({ match: m, result: res });
+      g.matches.push({ match: m, result: res, isClosed, isFriendly });
 
       if (res.outcome === 'vinta') g.vinte++;
       else if (res.outcome === 'persa') g.perse++;
@@ -372,7 +404,6 @@ export function renderStatsView() {
     }
   });
 
-  // ORDINAMENTO COLLABORATORI PER COMPENSI (Euro decrescenti, poi totale gare)
   const sortedPersons = Object.entries(personStats).sort((a, b) => {
     if (b[1].totalEuro !== a[1].totalEuro) {
       return b[1].totalEuro - a[1].totalEuro;
@@ -568,6 +599,10 @@ export function renderStatsView() {
                   ? `<button type="button" class="pill-btn-sm" data-statfile="${m.id}" title="Apri referto allegato" style="padding: 5px 10px; cursor: pointer; background: rgba(59,130,246,0.2); border: 1px solid rgba(59,130,246,0.4); color: #93c5fd; font-size: 14px;">📄 Referto</button>`
                   : `<span style="padding: 5px 10px; opacity: 0.25; font-size: 14px; user-select: none;" title="Nessun referto allegato">📄 Referto</span>`;
 
+                const friendlyBadge = m.friendly
+                  ? `<span style="background: rgba(96, 165, 250, 0.15); color: #60a5fa; border: 1px solid rgba(96, 165, 250, 0.35); border-radius: 4px; padding: 2px 7px; font-size: 11px; font-weight: 700; margin-left: 8px;">🤝 Amichevole</span>`
+                  : '';
+
                 const dateFmt = m.date ? new Date(m.date + 'T12:00').toLocaleDateString('it-IT', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' }) : '';
                 const t1Str = cleanName(m.t1);
                 const t2Str = cleanName(m.t2);
@@ -576,8 +611,9 @@ export function renderStatsView() {
                 return `
                   <div style="display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; padding: 10px 14px; background: rgba(255,255,255,0.02); border-radius: 8px; border: 1px solid rgba(255,255,255,0.04); gap: 12px;">
                     <div style="flex: 1 1 300px; min-width: 220px;">
-                      <div style="font-size: 14px; font-weight: 600; color: #fff;">
-                        ${m.title || 'Partita'}
+                      <div style="font-size: 14px; font-weight: 600; color: #fff; display: flex; align-items: center; flex-wrap: wrap;">
+                        <span>${m.title || 'Partita'}</span>
+                        ${friendlyBadge}
                       </div>
                       <div style="display: flex; align-items: center; gap: 10px; flex-wrap: wrap; font-size: 12px; color: var(--mute); margin-top: 4px;">
                         <span>📅 ${dateFmt} ${m.time ? '• ' + m.time : ''}</span>
@@ -727,11 +763,12 @@ export function renderStatsView() {
 
                 let badgeHtml = `<span style="background: rgba(255,255,255,0.06); color: var(--mute); border-radius: 4px; padding: 4px 8px; font-size: 12px; font-weight: 700;">-</span>`;
                 
-                // Distinzione tra ANNULLATA (Rosso) e RINVIATA (Grigio)
                 if (item.cancelType === 'annullata') {
                   badgeHtml = `<span style="background: rgba(239,68,68,0.15); color: #f87171; border: 1px solid rgba(239,68,68,0.3); border-radius: 4px; padding: 4px 8px; font-size: 11px; font-weight: 700;">ANNULLATA</span>`;
                 } else if (item.cancelType === 'rinviata') {
                   badgeHtml = `<span style="background: rgba(255,255,255,0.08); color: #cbd5e1; border: 1px solid rgba(255,255,255,0.15); border-radius: 4px; padding: 4px 8px; font-size: 11px; font-weight: 700;">RINVIATA</span>`;
+                } else if (!item.isClosed) {
+                  badgeHtml = `<span style="background: rgba(255,255,255,0.05); color: var(--mute); border-radius: 4px; padding: 4px 8px; font-size: 11px; font-weight: 600;">APERTA</span>`;
                 } else if (res.outcome === 'vinta') {
                   badgeHtml = `<span style="background: rgba(34,197,94,0.15); color: #4ade80; border: 1px solid rgba(34,197,94,0.3); border-radius: 4px; padding: 4px 8px; font-size: 12px; font-weight: 700;">V</span>`;
                 } else if (res.outcome === 'persa') {
@@ -742,6 +779,10 @@ export function renderStatsView() {
                   ? `<button type="button" class="pill-btn-sm" data-statfile="${m.id}" title="Apri referto allegato" style="padding: 5px 10px; cursor: pointer; background: rgba(59,130,246,0.2); border: 1px solid rgba(59,130,246,0.4); color: #93c5fd; font-size: 14px;">📄 Referto</button>`
                   : `<span style="padding: 5px 10px; opacity: 0.25; font-size: 14px; user-select: none;" title="Nessun referto allegato">📄 Referto</span>`;
 
+                const friendlyBadge = m.friendly
+                  ? `<span style="background: rgba(96, 165, 250, 0.15); color: #60a5fa; border: 1px solid rgba(96, 165, 250, 0.35); border-radius: 4px; padding: 2px 7px; font-size: 11px; font-weight: 700; margin-left: 8px;">🤝 Amichevole</span>`
+                  : '';
+
                 const dateFmt = m.date ? new Date(m.date + 'T12:00').toLocaleDateString('it-IT', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' }) : '';
                 const roleLabels = { t1: '🪑 Tavolo 1', t2: '🪑 Tavolo 2', arb: '⚡ Arbitro' };
                 const roleLabel = roleLabels[item.role] || item.role;
@@ -749,8 +790,9 @@ export function renderStatsView() {
                 return `
                   <div style="display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; padding: 10px 14px; background: rgba(255,255,255,0.02); border-radius: 8px; border: 1px solid rgba(255,255,255,0.04); gap: 12px;">
                     <div style="flex: 1 1 300px; min-width: 220px;">
-                      <div style="font-size: 14px; font-weight: 600; color: #fff;">
-                        ${m.title || 'Partita'}
+                      <div style="font-size: 14px; font-weight: 600; color: #fff; display: flex; align-items: center; flex-wrap: wrap;">
+                        <span>${m.title || 'Partita'}</span>
+                        ${friendlyBadge}
                       </div>
                       <div style="display: flex; align-items: center; gap: 10px; flex-wrap: wrap; font-size: 12px; color: var(--mute); margin-top: 4px;">
                         <span>📅 ${dateFmt} ${m.time ? '• ' + m.time : ''}</span>
@@ -768,8 +810,8 @@ export function renderStatsView() {
                     </div>
 
                     <div style="display: flex; align-items: center; gap: 10px; flex-shrink: 0;">
-                      <span style="font-size: 13px; font-weight: 700; color: ${item.cancelType ? 'var(--mute)' : '#4ade80'}; min-width: 50px; text-align: right;">
-                        ${item.cancelType ? '0.00 €' : `+${item.payout.toFixed(2)} €`}
+                      <span style="font-size: 13px; font-weight: 700; color: ${item.payout > 0 ? '#4ade80' : 'var(--mute)'}; min-width: 50px; text-align: right;">
+                        ${item.payout > 0 ? `+${item.payout.toFixed(2)} €` : '0.00 €'}
                       </span>
                       ${fileBtnHtml}
                     </div>
@@ -841,7 +883,7 @@ export function renderStatsView() {
     </div>
   `;
 
-  // Bind navigazione
+  // Bind eventi
   container.querySelectorAll('[data-navtab]').forEach(btn => {
     btn.addEventListener('click', () => {
       activeStatsTab = btn.dataset.navtab;
@@ -851,7 +893,6 @@ export function renderStatsView() {
     });
   });
 
-  // Bind apertura squadra
   container.querySelectorAll('[data-teamdetail]').forEach(btn => {
     btn.addEventListener('click', () => {
       selectedTeamKey = decodeURIComponent(btn.dataset.teamdetail);
@@ -859,7 +900,6 @@ export function renderStatsView() {
     });
   });
 
-  // Bind apertura collaboratore
   container.querySelectorAll('[data-persondetail]').forEach(btn => {
     btn.addEventListener('click', () => {
       selectedPersonName = decodeURIComponent(btn.dataset.persondetail);
@@ -867,7 +907,6 @@ export function renderStatsView() {
     });
   });
 
-  // Modal modifica moltiplicatore
   document.getElementById('editMultiplierBtn')?.addEventListener('click', () => {
     if (!selectedPersonName) return;
     const current = getPersonMultiplier(selectedPersonName);
@@ -877,7 +916,6 @@ export function renderStatsView() {
     });
   });
 
-  // Bind apertura referto
   container.querySelectorAll('[data-statfile]').forEach(btn => {
     btn.addEventListener('click', e => {
       e.stopPropagation();
@@ -889,7 +927,6 @@ export function renderStatsView() {
     });
   });
 
-  // Bind indietro
   document.getElementById('teamBackBtn')?.addEventListener('click', () => {
     selectedTeamKey = null;
     renderStatsView();
