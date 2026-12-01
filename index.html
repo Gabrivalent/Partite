@@ -133,15 +133,15 @@
 </div>
 
 <!-- VISTA STATISTICHE -->
-<div id="statsView" class="history-fullscreen-view" style="display:none">
-  <div class="history-topbar">
+<div id="statsView" class="history-fullscreen-view" style="display:none; overflow-y: auto; -webkit-overflow-scrolling: touch;">
+  <div class="history-topbar" style="position: sticky; top: 0; z-index: 20;">
     <div class="history-topbar-left">
       <button type="button" id="statsCloseBtn" class="pill-btn-action" title="Torna al calendario">← Calendario</button>
       <h2>Statistiche Generali</h2>
     </div>
     <div class="history-topbar-right" id="statsActionsWrap"></div>
   </div>
-  <div class="history-container" id="statsContainer" style="padding: 16px;"></div>
+  <div class="history-container" id="statsContainer" style="padding: 16px 20px 100px;"></div>
 </div>
 
 <!-- BOTTOM NAV -->
