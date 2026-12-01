@@ -26,7 +26,7 @@
 <body class="ro locked">
 <div class="app-layout">
 
-  <!-- SIDEBAR CORRETTA -->
+  <!-- SIDEBAR -->
   <aside class="app-sidebar" id="appSidebar">
     <div class="sidebar-top">
       <button id="sidebarToggleBtn" class="rail-icon-btn" title="Espandi / Comprimi Menu" type="button">
@@ -41,8 +41,12 @@
         <span class="label">Partite</span>
       </button>
       <button type="button" class="rail-nav-item auth-only" id="railNavResoconto" title="Resoconto Compensi">
-        <span class="icon">📊</span>
+        <span class="icon">💶</span>
         <span class="label">Compensi</span>
+      </button>
+      <button type="button" class="rail-nav-item auth-only" id="railNavStats" title="Statistiche Generali">
+        <span class="icon">📊</span>
+        <span class="label">Statistiche</span>
       </button>
     </nav>
 
@@ -113,6 +117,7 @@
   </div>
 </div>
 
+<!-- VISTA CRONOLOGIA -->
 <div id="historyView" class="history-fullscreen-view" style="display:none">
   <div class="history-topbar">
     <div class="history-topbar-left">
@@ -127,6 +132,19 @@
   <div class="history-container" id="historyListWrap"></div>
 </div>
 
+<!-- VISTA STATISTICHE -->
+<div id="statsView" class="history-fullscreen-view" style="display:none">
+  <div class="history-topbar">
+    <div class="history-topbar-left">
+      <button type="button" id="statsCloseBtn" class="pill-btn-action" title="Torna al calendario">← Calendario</button>
+      <h2>Statistiche Generali</h2>
+    </div>
+    <div class="history-topbar-right" id="statsActionsWrap"></div>
+  </div>
+  <div class="history-container" id="statsContainer" style="padding: 16px;"></div>
+</div>
+
+<!-- BOTTOM NAV -->
 <nav class="bottom-nav-bar" id="bottomNavBar">
   <button type="button" class="b-nav-item active" id="bNavHome">
     <span class="b-nav-icon">🏀</span>
@@ -140,12 +158,12 @@
     <span class="b-nav-add-icon">+</span>
   </button>
   <button type="button" class="b-nav-item auth-only" id="bNavResoconto">
-    <span class="b-nav-icon">📊</span>
+    <span class="b-nav-icon">💶</span>
     <span class="b-nav-label">Compensi</span>
   </button>
-  <button type="button" class="b-nav-item" id="bNavAlerts">
-    <span class="b-nav-icon" id="bNavAlertIcon">✓</span>
-    <span class="b-nav-label">Alert</span>
+  <button type="button" class="b-nav-item auth-only" id="bNavStats">
+    <span class="b-nav-icon">📊</span>
+    <span class="b-nav-label">Statistiche</span>
   </button>
 </nav>
 
