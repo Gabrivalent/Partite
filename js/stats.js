@@ -1,11 +1,13 @@
 import { state } from './state.js';
 import { isRefereeNeeded } from './rules.js';
 
-let activeStatsTab = 'general'; // 'general' | 'teams' | 'collaborators'
+let activeStatsTab = 'general';
 let selectedTeamKey = null;
 let selectedPersonName = null;
 
-// Estrae solo la squadra di casa (prima del trattino o vs)
+const BASE_MATCH_RATE = 10; // 10€ a partita x moltiplicatore
+const FIXED_OC_RATE = 10;   // 10€ fissi ad apertura/chiusura (no moltiplicatore)
+
 function extractHomeTeam(rawTitle) {
   if (!rawTitle) return 'Altro';
   let title = rawTitle.replace(/\s+/g, ' ').trim();
@@ -13,7 +15,6 @@ function extractHomeTeam(rawTitle) {
   return parts[0]?.trim() || 'Altro';
 }
 
-// Normalizza i nomi con controllo su state.names o Title Case
 function cleanName(raw) {
   if (!raw) return '';
   const cleaned = raw.replace(/\s+/g, ' ').trim();
@@ -30,7 +31,14 @@ function cleanName(raw) {
     .join(' ');
 }
 
-// Calcolo esito e punteggio
+function getPersonMultiplier(name) {
+  if (!name) return 1.0;
+  const store = state.molt || state.moltiplicatori || {};
+  const val = store[name] ?? store[cleanName(name)];
+  const parsed = parseFloat(val);
+  return isNaN(parsed) ? 1.0 : parsed;
+}
+
 function parseScore(scoreStr) {
   if (!scoreStr || typeof scoreStr !== 'string') return null;
   const match = scoreStr.match(/(\d+)\s*[-–—:]\s*(\d+)/);
@@ -82,18 +90,6 @@ function getTop3(countsObj) {
     .slice(0, 3);
 }
 
-// Calcolo compenso unitario per partita
-function getMatchPayout(item, role, multiplier = 1) {
-  if (item.friendly) return 0; // Le amichevoli non generano gettone standard
-  let base = 0;
-  if (role === 'arb') {
-    base = 15;
-  } else if (role === 't1' || role === 't2') {
-    base = 10;
-  }
-  return base * multiplier;
-}
-
 export function renderStatsView() {
   const container = document.getElementById('statsContainer');
   if (!container) return;
@@ -114,30 +110,58 @@ export function renderStatsView() {
   const personStats = {};
   const teamGroups = {};
 
-  // Mappa aperture e chiusure per collaboratore
-  const ocCounts = {};
+  const initPerson = (name) => {
+    const molt = getPersonMultiplier(name);
+    personStats[name] ??= {
+      name,
+      molt,
+      t1: 0,
+      t2: 0,
+      t: 0,
+      a: 0,
+      ap: 0,
+      ch: 0,
+      total: 0,
+      totalEuro: 0,
+      months: {},
+      matches: []
+    };
+    return personStats[name];
+  };
+
+  // 1. Aperture e Chiusure: 10€ fissi ciascuna senza moltiplicatore
   Object.entries(dayMeta).forEach(([dateStr, meta]) => {
     const mKey = dateStr.slice(0, 7);
+
     if (meta.ap === 'si' && meta.apNome) {
       const name = cleanName(meta.apNome);
       if (name) {
-        ocCounts[name] ??= { ap: 0, ch: 0, months: {} };
-        ocCounts[name].ap++;
-        (ocCounts[name].months[mKey] ??= { ap: 0, ch: 0 }).ap++;
+        const p = initPerson(name);
+        p.ap++;
+        p.totalEuro += FIXED_OC_RATE;
+        p.months[mKey] ??= { t1: 0, t2: 0, a: 0, ap: 0, ch: 0, total: 0, euro: 0 };
+        p.months[mKey].ap++;
+        p.months[mKey].euro += FIXED_OC_RATE;
       }
     }
+
     if (meta.ch === 'si' && meta.chNome) {
       const name = cleanName(meta.chNome);
       if (name) {
-        ocCounts[name] ??= { ap: 0, ch: 0, months: {} };
-        ocCounts[name].ch++;
-        (ocCounts[name].months[mKey] ??= { ap: 0, ch: 0 }).ch++;
+        const p = initPerson(name);
+        p.ch++;
+        p.totalEuro += FIXED_OC_RATE;
+        p.months[mKey] ??= { t1: 0, t2: 0, a: 0, ap: 0, ch: 0, total: 0, euro: 0 };
+        p.months[mKey].ch++;
+        p.months[mKey].euro += FIXED_OC_RATE;
       }
     }
   });
 
+  // 2. Partite: 10€ x moltiplicatore
   items.forEach(m => {
     const isFriendly = !!m.friendly;
+    const isCancelled = m.status === 'rinviata';
     if (isFriendly) friendlyCount++;
 
     const cat = (m.cat || 'Altro').trim();
@@ -155,33 +179,19 @@ export function renderStatsView() {
 
     const mKey = (m.date || '').slice(0, 7);
 
-    // Registrazione Ruoli Collaboratori
-    const registerPersonRole = (name, role) => {
+    const registerMatchRole = (name, role) => {
       if (!name) return;
-      const molt = parseFloat(state.molt?.[name] || 1) || 1;
-      const payout = getMatchPayout(m, role, molt);
+      const p = initPerson(name);
+      
+      const payout = isCancelled ? 0 : (BASE_MATCH_RATE * p.molt);
 
-      personStats[name] ??= {
-        name,
-        t1: 0,
-        t2: 0,
-        t: 0,
-        a: 0,
-        total: 0,
-        totalEuro: 0,
-        months: {},
-        matches: []
-      };
-
-      const p = personStats[name];
       if (role === 't1') { p.t1++; p.t++; }
       if (role === 't2') { p.t2++; p.t++; }
       if (role === 'arb') { p.a++; }
       p.total++;
       p.totalEuro += payout;
 
-      // Aggregazione mensile
-      p.months[mKey] ??= { t1: 0, t2: 0, a: 0, total: 0, euro: 0 };
+      p.months[mKey] ??= { t1: 0, t2: 0, a: 0, ap: 0, ch: 0, total: 0, euro: 0 };
       if (role === 't1') p.months[mKey].t1++;
       if (role === 't2') p.months[mKey].t2++;
       if (role === 'arb') p.months[mKey].a++;
@@ -191,11 +201,11 @@ export function renderStatsView() {
       p.matches.push({ match: m, role, payout });
     };
 
-    registerPersonRole(t1, 't1');
-    registerPersonRole(t2, 't2');
-    registerPersonRole(arb, 'arb');
+    registerMatchRole(t1, 't1');
+    registerMatchRole(t2, 't2');
+    registerMatchRole(arb, 'arb');
 
-    // STATISTICHE SQUADRA: no amichevoli
+    // Statistiche squadra (solo ufficiali casa)
     if (!isFriendly) {
       const homeTeam = extractHomeTeam(m.title);
       const groupKey = m.cat ? `${homeTeam} (${m.cat.trim()})` : homeTeam;
@@ -484,18 +494,12 @@ export function renderStatsView() {
       `;
     }
   }
-  // 3. COLLABORATORI (Lista + Dettaglio singolo collaboratore)
+  // 3. COLLABORATORI (Lista + Scheda singola)
   else if (activeStatsTab === 'collaborators') {
     if (selectedPersonName && personStats[selectedPersonName]) {
       const p = personStats[selectedPersonName];
-      const oc = ocCounts[selectedPersonName] || { ap: 0, ch: 0, months: {} };
-      const molt = parseFloat(state.molt?.[selectedPersonName] || 1) || 1;
 
-      // Unisci tutti i mesi in cui il collaboratore ha gare o aperture/chiusure
-      const allMonthsSet = new Set([...Object.keys(p.months), ...Object.keys(oc.months)]);
-      const sortedMonths = Array.from(allMonthsSet).sort().reverse();
-
-      // Ordina le partite dal passato al futuro (cronologico)
+      const sortedMonths = Object.keys(p.months).sort().reverse();
       const sortedMatches = [...p.matches].sort((a, b) => {
         const dCmp = (a.match.date || '').localeCompare(b.match.date || '');
         if (dCmp !== 0) return dCmp;
@@ -514,7 +518,7 @@ export function renderStatsView() {
               <div>
                 <h2 style="margin: 0; font-size: 22px; font-weight: 800; color: #fff;">${p.name}</h2>
                 <div style="font-size: 13px; color: var(--mute); margin-top: 4px;">
-                  Moltiplicatore attivo: <b style="color: #60a5fa;">x${molt.toFixed(2)}</b> • Totale presenze: <b>${p.total}</b>
+                  Moltiplicatore gare: <b style="color: #60a5fa;">x${p.molt.toFixed(2)}</b> • Aperture/Chiusure: <b style="color: #fbbf24;">10€ fisse</b>
                 </div>
               </div>
 
@@ -526,7 +530,7 @@ export function renderStatsView() {
             </div>
 
             <!-- Griglia Metriche Ruoli & Struttura -->
-            <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 12px; margin-top: 16px;">
+            <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 12px; margin-top: 16px;">
               <div style="background: rgba(255,255,255,0.02); padding: 12px; border-radius: 8px; text-align: center;">
                 <div style="font-size: 11px; color: var(--mute); text-transform: uppercase; margin-bottom: 4px;">🪑 Tavolo 1</div>
                 <div style="font-size: 20px; font-weight: 800; color: #fff;">${p.t1}</div>
@@ -540,24 +544,23 @@ export function renderStatsView() {
                 <div style="font-size: 20px; font-weight: 800; color: #fff;">${p.a}</div>
               </div>
               <div style="background: rgba(255,255,255,0.02); padding: 12px; border-radius: 8px; text-align: center;">
-                <div style="font-size: 11px; color: var(--mute); text-transform: uppercase; margin-bottom: 4px;">🔑 Aperture</div>
-                <div style="font-size: 20px; font-weight: 800; color: #60a5fa;">${oc.ap}</div>
+                <div style="font-size: 11px; color: var(--mute); text-transform: uppercase; margin-bottom: 4px;">🔑 Aperture (10€)</div>
+                <div style="font-size: 20px; font-weight: 800; color: #60a5fa;">${p.ap}</div>
               </div>
               <div style="background: rgba(255,255,255,0.02); padding: 12px; border-radius: 8px; text-align: center;">
-                <div style="font-size: 11px; color: var(--mute); text-transform: uppercase; margin-bottom: 4px;">🔒 Chiusure</div>
-                <div style="font-size: 20px; font-weight: 800; color: #f59e0b;">${oc.ch}</div>
+                <div style="font-size: 11px; color: var(--mute); text-transform: uppercase; margin-bottom: 4px;">🔒 Chiusure (10€)</div>
+                <div style="font-size: 20px; font-weight: 800; color: #f59e0b;">${p.ch}</div>
               </div>
             </div>
           </div>
 
           <!-- SPACCATO PER MESE -->
           <div style="background: rgba(255,255,255,0.03); border: 1px solid rgba(255,255,255,0.08); border-radius: 12px; padding: 18px;">
-            <h3 style="margin: 0 0 14px; font-size: 15px; color: #fff;">Riepilogo Compensi &amp; Turni per Mese</h3>
+            <h3 style="margin: 0 0 14px; font-size: 15px; color: #fff;">Riepilogo Compensi &amp; Incarichi per Mese</h3>
             
             <div style="display: flex; flex-direction: column; gap: 8px;">
               ${sortedMonths.map(mStr => {
-                const pM = p.months[mStr] || { t1: 0, t2: 0, a: 0, total: 0, euro: 0 };
-                const ocM = oc.months[mStr] || { ap: 0, ch: 0 };
+                const pM = p.months[mStr] || { t1: 0, t2: 0, a: 0, ap: 0, ch: 0, total: 0, euro: 0 };
                 const mDate = new Date(mStr + '-15T12:00');
                 const mLabel = mDate.toLocaleDateString('it-IT', { month: 'long', year: 'numeric' });
 
@@ -566,7 +569,7 @@ export function renderStatsView() {
                     <div>
                       <div style="font-size: 14px; font-weight: 600; color: #fff; text-transform: capitalize;">${mLabel}</div>
                       <div style="font-size: 12px; color: var(--mute); margin-top: 2px;">
-                        ${pM.total} gare (🪑 ${pM.t1 + pM.t2} tav • ⚡ ${pM.a} arb)${ocM.ap || ocM.ch ? ` • 🔑 ${ocM.ap} ap / 🔒 ${ocM.ch} ch` : ''}
+                        ${pM.total} gare (🪑 ${pM.t1 + pM.t2} tav • ⚡ ${pM.a} arb)${pM.ap || pM.ch ? ` • 🔑 ${pM.ap} ap / 🔒 ${pM.ch} ch` : ''}
                       </div>
                     </div>
                     <div style="font-size: 15px; font-weight: 800; color: #4ade80;">
@@ -578,7 +581,7 @@ export function renderStatsView() {
             </div>
           </div>
 
-          <!-- ELENCO CRONOLOGICO PARTITE DEL COLLABORATORE -->
+          <!-- ELENCO GARE DEL COLLABORATORE -->
           <div style="background: rgba(255,255,255,0.03); border: 1px solid rgba(255,255,255,0.08); border-radius: 12px; padding: 18px;">
             <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 14px;">
               <h3 style="margin: 0; font-size: 15px; color: #fff;">Tutte le Gare Assegnate</h3>
@@ -612,7 +615,6 @@ export function renderStatsView() {
 
                 return `
                   <div style="display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; padding: 10px 14px; background: rgba(255,255,255,0.02); border-radius: 8px; border: 1px solid rgba(255,255,255,0.04); gap: 12px;">
-                    
                     <div style="flex: 1 1 300px; min-width: 220px;">
                       <div style="font-size: 14px; font-weight: 600; color: #fff;">
                         ${m.title || 'Partita'}
@@ -638,7 +640,6 @@ export function renderStatsView() {
                       </span>
                       ${fileBtnHtml}
                     </div>
-
                   </div>
                 `;
               }).join('')}
@@ -656,16 +657,16 @@ export function renderStatsView() {
           </h3>
           <div style="display: flex; flex-direction: column; gap: 8px;">
             ${sortedPersons.map(([name, s]) => {
-              const molt = parseFloat(state.molt?.[name] || 1) || 1;
               return `
                 <div style="display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; padding: 10px 14px; background: rgba(255,255,255,0.02); border-radius: 8px; border: 1px solid rgba(255,255,255,0.04); gap: 10px;">
                   <div>
                     <span style="font-weight: 600; font-size: 14px; color: #fff;">${name}</span>
-                    <span style="font-size: 12px; color: var(--mute); margin-left: 8px;">(x${molt.toFixed(2)})</span>
+                    <span style="font-size: 12px; color: var(--mute); margin-left: 8px;">(x${s.molt.toFixed(2)})</span>
                   </div>
                   <div style="display: flex; align-items: center; gap: 14px; font-size: 13px;">
                     <span style="color: var(--mute);">🪑 Tav: <b>${s.t}</b></span>
                     <span style="color: var(--mute);">⚡ Arb: <b>${s.a}</b></span>
+                    ${s.ap || s.ch ? `<span style="color: var(--mute);">🔑 ${s.ap} / 🔒 ${s.ch}</span>` : ''}
                     <span style="font-weight: 700; color: #4ade80;">${s.totalEuro.toFixed(2)} €</span>
                     <button type="button" class="pill-btn-sm" data-persondetail="${encodeURIComponent(name)}" style="cursor: pointer;" title="Apri scheda completa">
                       Scheda ➔
@@ -680,11 +681,10 @@ export function renderStatsView() {
     }
   }
 
-  // Layout contenitore a tutta larghezza con padding di respiro in fondo
   container.innerHTML = `
     <div style="display: flex; flex-wrap: wrap; gap: 20px; width: 100%; max-width: 1400px; margin: 0 auto; align-items: flex-start; padding-bottom: 80px;">
       
-      <!-- MENU COLONNA LATERALE -->
+      <!-- MENU LATERALE -->
       <aside style="flex: 0 0 210px; min-width: 190px; display: flex; flex-direction: column; gap: 6px; position: sticky; top: 16px;">
         <div style="font-size: 11px; font-weight: 700; color: var(--mute); text-transform: uppercase; margin-bottom: 4px; padding-left: 8px;">
           Sezioni
@@ -746,7 +746,7 @@ export function renderStatsView() {
     });
   });
 
-  // Listener pulsanti indietro
+  // Listener indietro
   document.getElementById('teamBackBtn')?.addEventListener('click', () => {
     selectedTeamKey = null;
     renderStatsView();
