@@ -262,3 +262,36 @@ export function setupSupabaseRealtime({ isModalOpen, onRealtimeUpdate }) {
     console.warn('Realtime fallback attivo', e);
   }
 }
+
+// Recupera la nota del mese (es: "2026-11")
+export async function getMonthNote(monthKey) {
+  try {
+    const { data, error } = await supabase
+      .from('month_notes')
+      .select('content')
+      .eq('month', monthKey)
+      .maybeSingle();
+
+    if (error) throw error;
+    return data ? data.content : '';
+  } catch (err) {
+    console.error('Errore getMonthNote:', err);
+    return '';
+  }
+}
+
+// Salva o aggiorna la nota con debounce
+export async function saveMonthNote(monthKey, content) {
+  try {
+    const { error } = await supabase
+      .from('month_notes')
+      .upsert(
+        { month: monthKey, content, updated_at: new Date().toISOString() },
+        { onConflict: 'month' }
+      );
+
+    if (error) throw error;
+  } catch (err) {
+    console.error('Errore saveMonthNote:', err);
+  }
+}
