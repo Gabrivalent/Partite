@@ -5,8 +5,8 @@ let activeStatsTab = 'general';
 let selectedTeamKey = null;
 let selectedPersonName = null;
 
-const BASE_MATCH_RATE = 10; // 10€ a partita x moltiplicatore
-const FIXED_OC_RATE = 10;   // 10€ fissi ad apertura/chiusura (no moltiplicatore)
+const BASE_MATCH_RATE = 10; // 10€ a gara x moltiplicatore
+const FIXED_OC_RATE = 10;   // 10€ fissi per apertura o chiusura
 
 function extractHomeTeam(rawTitle) {
   if (!rawTitle) return 'Altro';
@@ -31,28 +31,68 @@ function cleanName(raw) {
     .join(' ');
 }
 
+// Lettura e sincronizzazione moltiplicatore con localStorage di fallback
 function getPersonMultiplier(name) {
   if (!name) return 1.0;
-  const store = state.molt || state.moltiplicatori || {};
-  const val = store[name] ?? store[cleanName(name)];
+  if (!state.molt) state.molt = {};
+  
+  let val = state.molt[name] ?? state.molt[cleanName(name)];
+  if (val === undefined) {
+    try {
+      const saved = JSON.parse(localStorage.getItem('app_molt') || '{}');
+      val = saved[name] ?? saved[cleanName(name)];
+      if (val !== undefined) state.molt[name] = val;
+    } catch (_) {}
+  }
   const parsed = parseFloat(val);
   return isNaN(parsed) ? 1.0 : parsed;
 }
 
-function parseScore(scoreStr) {
-  if (!scoreStr || typeof scoreStr !== 'string') return null;
-  const match = scoreStr.match(/(\d+)\s*[-–—:]\s*(\d+)/);
-  if (!match) return null;
+function setPersonMultiplier(name, newMolt) {
+  if (!name) return;
+  const num = parseFloat(newMolt);
+  if (isNaN(num) || num <= 0) return;
 
-  const home = parseInt(match[1], 10);
-  const away = parseInt(match[2], 10);
+  if (!state.molt) state.molt = {};
+  state.molt[name] = num;
+  state.molt[cleanName(name)] = num;
 
-  if (isNaN(home) || isNaN(away)) return null;
-  let outcome = 'pareggio';
-  if (home > away) outcome = 'vinta';
-  else if (home < away) outcome = 'persa';
+  try {
+    const saved = JSON.parse(localStorage.getItem('app_molt') || '{}');
+    saved[name] = num;
+    saved[cleanName(name)] = num;
+    localStorage.setItem('app_molt', JSON.stringify(saved));
+  } catch (_) {}
+}
 
-  return { home, away, outcome };
+// Rileva esito tramite punteggio o tramite campi esito alternativi (esito/outcome/status)
+function getMatchResult(m) {
+  if (!m) return null;
+
+  // 1. Prova prima dal punteggio numerico (es: "78 - 65")
+  if (m.score && typeof m.score === 'string') {
+    const match = m.score.match(/(\d+)\s*[-–—:]\s*(\d+)/);
+    if (match) {
+      const home = parseInt(match[1], 10);
+      const away = parseInt(match[2], 10);
+      if (!isNaN(home) && !isNaN(away)) {
+        if (home > away) return { outcome: 'vinta', home, away, hasScore: true };
+        if (home < away) return { outcome: 'persa', home, away, hasScore: true };
+        return { outcome: 'pareggio', home, away, hasScore: true };
+      }
+    }
+  }
+
+  // 2. Se manca punteggio, controlla campi testuali espliciti
+  const rawOutcome = (m.outcome || m.result || m.esito || '').toString().toLowerCase().trim();
+  if (rawOutcome.includes('vin') || rawOutcome === 'v') {
+    return { outcome: 'vinta', home: null, away: null, hasScore: false };
+  }
+  if (rawOutcome.includes('per') || rawOutcome === 'p') {
+    return { outcome: 'persa', home: null, away: null, hasScore: false };
+  }
+
+  return { outcome: 'da_giocare', home: null, away: null, hasScore: false };
 }
 
 function renderPieChartSVG(vinte, perse, incomplete, size = 64) {
@@ -129,7 +169,7 @@ export function renderStatsView() {
     return personStats[name];
   };
 
-  // 1. Aperture e Chiusure: 10€ fissi ciascuna senza moltiplicatore
+  // 1. Aperture e Chiusure: 10€ fissi ciascuna
   Object.entries(dayMeta).forEach(([dateStr, meta]) => {
     const mKey = dateStr.slice(0, 7);
 
@@ -158,7 +198,7 @@ export function renderStatsView() {
     }
   });
 
-  // 2. Partite: 10€ x moltiplicatore
+  // 2. Partite: 10€ x Moltiplicatore
   items.forEach(m => {
     const isFriendly = !!m.friendly;
     const isCancelled = m.status === 'rinviata';
@@ -174,7 +214,8 @@ export function renderStatsView() {
     const needRef = isRefereeNeeded(m.cat, isFriendly);
     const isIncomplete = !t1 || !t2 || (needRef && !arb);
 
-    if (m.score && m.score.trim() && !isFriendly) withScore++;
+    const res = getMatchResult(m);
+    if (res && res.outcome !== 'da_giocare' && !isFriendly) withScore++;
     if (isIncomplete && !isFriendly) incompleteCount++;
 
     const mKey = (m.date || '').slice(0, 7);
@@ -182,7 +223,6 @@ export function renderStatsView() {
     const registerMatchRole = (name, role) => {
       if (!name) return;
       const p = initPerson(name);
-      
       const payout = isCancelled ? 0 : (BASE_MATCH_RATE * p.molt);
 
       if (role === 't1') { p.t1++; p.t++; }
@@ -198,7 +238,7 @@ export function renderStatsView() {
       p.months[mKey].total++;
       p.months[mKey].euro += payout;
 
-      p.matches.push({ match: m, role, payout });
+      p.matches.push({ match: m, role, payout, result: res });
     };
 
     registerMatchRole(t1, 't1');
@@ -229,14 +269,14 @@ export function renderStatsView() {
 
       const g = teamGroups[groupKey];
       g.total++;
-      g.matches.push(m);
+      g.matches.push({ match: m, result: res });
 
-      const parsed = parseScore(m.score);
-      if (parsed) {
-        if (parsed.outcome === 'vinta') g.vinte++;
-        else if (parsed.outcome === 'persa') g.perse++;
-        g.ptsFatti += parsed.home;
-        g.ptsSubiti += parsed.away;
+      if (res.outcome === 'vinta') g.vinte++;
+      else if (res.outcome === 'persa') g.perse++;
+
+      if (res.home !== null && res.away !== null) {
+        g.ptsFatti += res.home;
+        g.ptsSubiti += res.away;
       }
 
       if (isIncomplete) g.incomplete++;
@@ -264,7 +304,7 @@ export function renderStatsView() {
           </div>
           <div style="background: rgba(255,255,255,0.03); border: 1px solid rgba(255,255,255,0.07); border-radius: 12px; padding: 14px; text-align: center;">
             <div style="font-size: 26px; font-weight: 800; color: #4ade80;">${withScore}</div>
-            <div style="font-size: 11px; color: var(--mute); text-transform: uppercase; margin-top: 2px;">Ufficiali con Risultato</div>
+            <div style="font-size: 11px; color: var(--mute); text-transform: uppercase; margin-top: 2px;">Ufficiali Giocate</div>
           </div>
           <div style="background: rgba(255,255,255,0.03); border: 1px solid rgba(255,255,255,0.07); border-radius: 12px; padding: 14px; text-align: center;">
             <div style="font-size: 26px; font-weight: 800; color: #f87171;">${incompleteCount}</div>
@@ -328,9 +368,9 @@ export function renderStatsView() {
       const topArb = getTop3(g.arbCounts);
 
       const sortedMatches = [...g.matches].sort((a, b) => {
-        const dCmp = (a.date || '').localeCompare(b.date || '');
+        const dCmp = (a.match.date || '').localeCompare(b.match.date || '');
         if (dCmp !== 0) return dCmp;
-        return (a.time || '').localeCompare(b.time || '');
+        return (a.match.time || '').localeCompare(b.match.time || '');
       });
 
       const playedCount = g.vinte + g.perse;
@@ -421,18 +461,15 @@ export function renderStatsView() {
             </div>
 
             <div style="display: flex; flex-direction: column; gap: 8px;">
-              ${sortedMatches.map(m => {
-                const parsed = parseScore(m.score);
+              ${sortedMatches.map(({ match: m, result: res }) => {
                 const hasScore = !!(m.score && m.score.trim());
                 const hasFile = !!(m.fileData);
 
                 let badgeHtml = `<span style="background: rgba(255,255,255,0.06); color: var(--mute); border-radius: 4px; padding: 4px 8px; font-size: 12px; font-weight: 700;">-</span>`;
-                if (parsed) {
-                  if (parsed.outcome === 'vinta') {
-                    badgeHtml = `<span style="background: rgba(34,197,94,0.15); color: #4ade80; border: 1px solid rgba(34,197,94,0.3); border-radius: 4px; padding: 4px 8px; font-size: 12px; font-weight: 700;">V</span>`;
-                  } else if (parsed.outcome === 'persa') {
-                    badgeHtml = `<span style="background: rgba(239,68,68,0.15); color: #f87171; border: 1px solid rgba(239,68,68,0.3); border-radius: 4px; padding: 4px 8px; font-size: 12px; font-weight: 700;">P</span>`;
-                  }
+                if (res.outcome === 'vinta') {
+                  badgeHtml = `<span style="background: rgba(34,197,94,0.15); color: #4ade80; border: 1px solid rgba(34,197,94,0.3); border-radius: 4px; padding: 4px 8px; font-size: 12px; font-weight: 700;">V</span>`;
+                } else if (res.outcome === 'persa') {
+                  badgeHtml = `<span style="background: rgba(239,68,68,0.15); color: #f87171; border: 1px solid rgba(239,68,68,0.3); border-radius: 4px; padding: 4px 8px; font-size: 12px; font-weight: 700;">P</span>`;
                 }
 
                 const fileBtnHtml = hasFile
@@ -440,7 +477,6 @@ export function renderStatsView() {
                   : `<span style="padding: 5px 10px; opacity: 0.25; font-size: 14px; user-select: none;" title="Nessun referto allegato">📄 Referto</span>`;
 
                 const dateFmt = m.date ? new Date(m.date + 'T12:00').toLocaleDateString('it-IT', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' }) : '';
-
                 const t1Str = cleanName(m.t1);
                 const t2Str = cleanName(m.t2);
                 const arbStr = cleanName(m.arb);
@@ -461,7 +497,7 @@ export function renderStatsView() {
                     <div style="display: flex; align-items: center; gap: 10px;">
                       ${badgeHtml}
                       <span style="font-size: 13px; font-weight: 700; color: #fff; min-width: 56px; text-align: center;">
-                        ${hasScore ? m.score.trim() : '<span style="color:var(--mute); font-weight:normal;">Da giocare</span>'}
+                        ${hasScore ? m.score.trim() : (res.outcome !== 'da_giocare' ? res.outcome.toUpperCase() : '<span style="color:var(--mute); font-weight:normal;">Da giocare</span>')}
                       </span>
                     </div>
 
@@ -494,7 +530,7 @@ export function renderStatsView() {
       `;
     }
   }
-  // 3. COLLABORATORI (Lista + Scheda singola)
+  // 3. COLLABORATORI (Lista + Scheda singola con edit moltiplicatore)
   else if (activeStatsTab === 'collaborators') {
     if (selectedPersonName && personStats[selectedPersonName]) {
       const p = personStats[selectedPersonName];
@@ -517,8 +553,10 @@ export function renderStatsView() {
             <div style="display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 16px; border-bottom: 1px solid rgba(255,255,255,0.06); padding-bottom: 18px;">
               <div>
                 <h2 style="margin: 0; font-size: 22px; font-weight: 800; color: #fff;">${p.name}</h2>
-                <div style="font-size: 13px; color: var(--mute); margin-top: 4px;">
-                  Moltiplicatore gare: <b style="color: #60a5fa;">x${p.molt.toFixed(2)}</b> • Aperture/Chiusure: <b style="color: #fbbf24;">10€ fisse</b>
+                <div style="display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--mute); margin-top: 6px;">
+                  <span>Moltiplicatore gare: <b style="color: #60a5fa; font-size: 14px;">x${p.molt.toFixed(2)}</b></span>
+                  <button type="button" id="editMultiplierBtn" class="pill-btn-sm" style="padding: 2px 8px; font-size: 11px; cursor: pointer;" title="Cambia coefficiente moltiplicatore">✏️ Modifica</button>
+                  <span>• Aperture/Chiusure: <b style="color: #fbbf24;">10€ fisse</b></span>
                 </div>
               </div>
 
@@ -591,17 +629,15 @@ export function renderStatsView() {
             <div style="display: flex; flex-direction: column; gap: 8px;">
               ${sortedMatches.map(item => {
                 const m = item.match;
-                const parsed = parseScore(m.score);
+                const res = item.result;
                 const hasScore = !!(m.score && m.score.trim());
                 const hasFile = !!(m.fileData);
 
                 let badgeHtml = `<span style="background: rgba(255,255,255,0.06); color: var(--mute); border-radius: 4px; padding: 4px 8px; font-size: 12px; font-weight: 700;">-</span>`;
-                if (parsed) {
-                  if (parsed.outcome === 'vinta') {
-                    badgeHtml = `<span style="background: rgba(34,197,94,0.15); color: #4ade80; border: 1px solid rgba(34,197,94,0.3); border-radius: 4px; padding: 4px 8px; font-size: 12px; font-weight: 700;">V</span>`;
-                  } else if (parsed.outcome === 'persa') {
-                    badgeHtml = `<span style="background: rgba(239,68,68,0.15); color: #f87171; border: 1px solid rgba(239,68,68,0.3); border-radius: 4px; padding: 4px 8px; font-size: 12px; font-weight: 700;">P</span>`;
-                  }
+                if (res.outcome === 'vinta') {
+                  badgeHtml = `<span style="background: rgba(34,197,94,0.15); color: #4ade80; border: 1px solid rgba(34,197,94,0.3); border-radius: 4px; padding: 4px 8px; font-size: 12px; font-weight: 700;">V</span>`;
+                } else if (res.outcome === 'persa') {
+                  badgeHtml = `<span style="background: rgba(239,68,68,0.15); color: #f87171; border: 1px solid rgba(239,68,68,0.3); border-radius: 4px; padding: 4px 8px; font-size: 12px; font-weight: 700;">P</span>`;
                 }
 
                 const fileBtnHtml = hasFile
@@ -609,7 +645,6 @@ export function renderStatsView() {
                   : `<span style="padding: 5px 10px; opacity: 0.25; font-size: 14px; user-select: none;" title="Nessun referto allegato">📄 Referto</span>`;
 
                 const dateFmt = m.date ? new Date(m.date + 'T12:00').toLocaleDateString('it-IT', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' }) : '';
-                
                 const roleLabels = { t1: '🪑 Tavolo 1', t2: '🪑 Tavolo 2', arb: '⚡ Arbitro' };
                 const roleLabel = roleLabels[item.role] || item.role;
 
@@ -630,7 +665,7 @@ export function renderStatsView() {
                     <div style="display: flex; align-items: center; gap: 10px;">
                       ${badgeHtml}
                       <span style="font-size: 13px; font-weight: 700; color: #fff; min-width: 56px; text-align: center;">
-                        ${hasScore ? m.score.trim() : '<span style="color:var(--mute); font-weight:normal;">Da giocare</span>'}
+                        ${hasScore ? m.score.trim() : (res.outcome !== 'da_giocare' ? res.outcome.toUpperCase() : '<span style="color:var(--mute); font-weight:normal;">Da giocare</span>')}
                       </span>
                     </div>
 
@@ -734,6 +769,22 @@ export function renderStatsView() {
     });
   });
 
+  // Modifica rapida moltiplicatore collaboratore
+  document.getElementById('editMultiplierBtn')?.addEventListener('click', () => {
+    if (!selectedPersonName) return;
+    const current = getPersonMultiplier(selectedPersonName);
+    const input = prompt(`Inserisci il nuovo moltiplicatore per ${selectedPersonName}:`, current.toString());
+    if (input !== null) {
+      const parsed = parseFloat(input.replace(',', '.'));
+      if (!isNaN(parsed) && parsed > 0) {
+        setPersonMultiplier(selectedPersonName, parsed);
+        renderStatsView();
+      } else {
+        alert('Inserisci un valore numerico valido (es: 1.0, 1.25, 0.8).');
+      }
+    }
+  });
+
   // Listener apertura referto
   container.querySelectorAll('[data-statfile]').forEach(btn => {
     btn.addEventListener('click', e => {
@@ -746,7 +797,7 @@ export function renderStatsView() {
     });
   });
 
-  // Listener indietro
+  // Listener pulsanti indietro
   document.getElementById('teamBackBtn')?.addEventListener('click', () => {
     selectedTeamKey = null;
     renderStatsView();
