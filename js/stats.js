@@ -4,6 +4,24 @@ import { isRefereeNeeded, getMatchOutcome } from './rules.js';
 let activeStatsTab = 'general'; // 'general' | 'teams' | 'collaborators'
 let selectedTeamKey = null;
 
+// Normalizza i nomi: trim, spazi singoli e match case-insensitive con state.names
+function cleanName(raw) {
+  if (!raw) return '';
+  const cleaned = raw.replace(/\s+/g, ' ').trim();
+  if (!cleaned) return '';
+
+  const officialList = state.names || [];
+  const found = officialList.find(n => n.trim().toLowerCase() === cleaned.toLowerCase());
+  if (found) return found.trim();
+
+  // Se non è in elenco ufficiale, applica Title Case pulito
+  return cleaned
+    .toLowerCase()
+    .split(' ')
+    .map(w => w.charAt(0).toUpperCase() + w.slice(1))
+    .join(' ');
+}
+
 function renderPieChartSVG(vinte, perse, incomplete, size = 56) {
   const total = vinte + perse + incomplete;
   if (!total) {
@@ -51,7 +69,6 @@ export function renderStatsView() {
     return;
   }
 
-  // Aggregazione dati
   let withScore = 0;
   let friendlyCount = 0;
   let incompleteCount = 0;
@@ -60,69 +77,75 @@ export function renderStatsView() {
   const teamGroups = {};
 
   items.forEach(m => {
-    if (m.score && m.score.trim()) withScore++;
-    if (m.friendly) friendlyCount++;
+    const isFriendly = !!m.friendly;
+    if (isFriendly) friendlyCount++;
 
     const cat = (m.cat || 'Altro').trim();
     catStats[cat] = (catStats[cat] || 0) + 1;
 
-    const needRef = isRefereeNeeded(m.cat, m.friendly);
-    const isIncomplete = !m.t1 || !m.t2 || (needRef && !m.arb);
-    if (isIncomplete) incompleteCount++;
+    // Normalizzazione collaboratori
+    const t1 = cleanName(m.t1);
+    const t2 = cleanName(m.t2);
+    const arb = cleanName(m.arb);
 
-    // Collaboratori
-    ['t1', 't2'].forEach(k => {
-      const name = (m[k] || '').trim();
+    const needRef = isRefereeNeeded(m.cat, isFriendly);
+    const isIncomplete = !t1 || !t2 || (needRef && !arb);
+
+    if (m.score && m.score.trim() && !isFriendly) withScore++;
+    if (isIncomplete && !isFriendly) incompleteCount++;
+
+    // Presenze globali collaboratori (escludendo stringhe vuote)
+    [t1, t2].forEach(name => {
       if (name) {
         personStats[name] ??= { t: 0, a: 0, total: 0 };
         personStats[name].t++;
         personStats[name].total++;
       }
     });
-    const arbName = (m.arb || '').trim();
-    if (arbName) {
-      personStats[arbName] ??= { t: 0, a: 0, total: 0 };
-      personStats[arbName].a++;
-      personStats[arbName].total++;
+    if (arb) {
+      personStats[arb] ??= { t: 0, a: 0, total: 0 };
+      personStats[arb].a++;
+      personStats[arb].total++;
     }
 
-    // Raggruppamento Squadra / Categoria
-    const title = (m.title || 'Altro').trim();
-    const groupKey = m.cat ? `${title} (${m.cat.trim()})` : title;
+    // STATISTICHE SQUADRA: ignoriamo del tutto le amichevoli
+    if (!isFriendly) {
+      const title = (m.title || 'Altro').replace(/\s+/g, ' ').trim();
+      const groupKey = m.cat ? `${title} (${m.cat.trim()})` : title;
 
-    if (!teamGroups[groupKey]) {
-      teamGroups[groupKey] = {
-        key: groupKey,
-        name: groupKey,
-        total: 0,
-        vinte: 0,
-        perse: 0,
-        incomplete: 0,
-        t1Counts: {},
-        t2Counts: {},
-        arbCounts: {}
-      };
+      if (!teamGroups[groupKey]) {
+        teamGroups[groupKey] = {
+          key: groupKey,
+          name: groupKey,
+          total: 0,
+          vinte: 0,
+          perse: 0,
+          incomplete: 0,
+          t1Counts: {},
+          t2Counts: {},
+          arbCounts: {}
+        };
+      }
+
+      const g = teamGroups[groupKey];
+      g.total++;
+
+      const outcome = typeof getMatchOutcome === 'function' ? getMatchOutcome(m) : null;
+      if (outcome === 'vinta') g.vinte++;
+      else if (outcome === 'persa') g.perse++;
+
+      if (isIncomplete) g.incomplete++;
+
+      if (t1) g.t1Counts[t1] = (g.t1Counts[t1] || 0) + 1;
+      if (t2) g.t2Counts[t2] = (g.t2Counts[t2] || 0) + 1;
+      if (arb) g.arbCounts[arb] = (g.arbCounts[arb] || 0) + 1;
     }
-
-    const g = teamGroups[groupKey];
-    g.total++;
-
-    const outcome = typeof getMatchOutcome === 'function' ? getMatchOutcome(m) : null;
-    if (outcome === 'vinta') g.vinte++;
-    else if (outcome === 'persa') g.perse++;
-
-    if (isIncomplete) g.incomplete++;
-
-    if (m.t1 && m.t1.trim()) g.t1Counts[m.t1.trim()] = (g.t1Counts[m.t1.trim()] || 0) + 1;
-    if (m.t2 && m.t2.trim()) g.t2Counts[m.t2.trim()] = (g.t2Counts[m.t2.trim()] || 0) + 1;
-    if (m.arb && m.arb.trim()) g.arbCounts[m.arb.trim()] = (g.arbCounts[m.arb.trim()] || 0) + 1;
   });
 
   const sortedPersons = Object.entries(personStats).sort((a, b) => b[1].total - a[1].total);
   const sortedCats = Object.entries(catStats).sort((a, b) => b[1] - a[1]);
   const sortedTeams = Object.values(teamGroups).sort((a, b) => b.total - a.total);
 
-  // Generatore HTML per il contenuto principale
   let contentHtml = '';
 
   if (activeStatsTab === 'general') {
@@ -131,15 +154,15 @@ export function renderStatsView() {
         <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 10px;">
           <div style="background: rgba(255,255,255,0.03); border: 1px solid rgba(255,255,255,0.07); border-radius: 10px; padding: 12px; text-align: center;">
             <div style="font-size: 24px; font-weight: 800; color: #fff;">${totalMatches}</div>
-            <div style="font-size: 11px; color: var(--mute); text-transform: uppercase;">Totali</div>
+            <div style="font-size: 11px; color: var(--mute); text-transform: uppercase;">Gare Totali</div>
           </div>
           <div style="background: rgba(255,255,255,0.03); border: 1px solid rgba(255,255,255,0.07); border-radius: 10px; padding: 12px; text-align: center;">
             <div style="font-size: 24px; font-weight: 800; color: #4ade80;">${withScore}</div>
-            <div style="font-size: 11px; color: var(--mute); text-transform: uppercase;">Risultati</div>
+            <div style="font-size: 11px; color: var(--mute); text-transform: uppercase;">Ufficiali con Risultato</div>
           </div>
           <div style="background: rgba(255,255,255,0.03); border: 1px solid rgba(255,255,255,0.07); border-radius: 10px; padding: 12px; text-align: center;">
             <div style="font-size: 24px; font-weight: 800; color: #f87171;">${incompleteCount}</div>
-            <div style="font-size: 11px; color: var(--mute); text-transform: uppercase;">Incomplete</div>
+            <div style="font-size: 11px; color: var(--mute); text-transform: uppercase;">Ufficiali Incomplete</div>
           </div>
           <div style="background: rgba(255,255,255,0.03); border: 1px solid rgba(255,255,255,0.07); border-radius: 10px; padding: 12px; text-align: center;">
             <div style="font-size: 24px; font-weight: 800; color: #60a5fa;">${friendlyCount}</div>
@@ -170,11 +193,11 @@ export function renderStatsView() {
 
           <div style="background: rgba(255,255,255,0.03); border: 1px solid rgba(255,255,255,0.08); border-radius: 12px; padding: 16px;">
             <h3 style="margin: 0 0 14px; font-size: 14px; color: #fff; display: flex; justify-content: space-between;">
-              <span>Top Collaboratori</span>
+              <span>Classifica Collaboratori</span>
               <span style="font-size: 11px; color: var(--mute); font-weight: normal;">🪑 Tav / ⚡ Arb</span>
             </h3>
             <div style="display: flex; flex-direction: column; gap: 8px;">
-              ${sortedPersons.slice(0, 7).map(([name, s]) => `
+              ${sortedPersons.slice(0, 8).map(([name, s]) => `
                 <div style="display: flex; align-items: center; justify-content: space-between; padding: 6px 10px; background: rgba(255,255,255,0.02); border-radius: 6px;">
                   <span style="font-weight: 500; font-size: 13px;">${name}</span>
                   <div style="display: flex; align-items: center; gap: 8px; font-size: 12px;">
@@ -206,7 +229,7 @@ export function renderStatsView() {
             <div style="display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 14px; border-bottom: 1px solid rgba(255,255,255,0.06); padding-bottom: 14px;">
               <div>
                 <h3 style="margin: 0; font-size: 18px; color: #fff;">${g.name}</h3>
-                <div style="font-size: 12px; color: var(--mute); margin-top: 3px;">${g.total} gare giocate</div>
+                <div style="font-size: 12px; color: var(--mute); margin-top: 3px;">${g.total} gare ufficiali (amichevoli escluse)</div>
               </div>
 
               <div style="display: flex; align-items: center; gap: 14px;">
@@ -263,7 +286,7 @@ export function renderStatsView() {
             <div style="display: flex; align-items: center; justify-content: space-between; padding: 10px 14px; background: rgba(255,255,255,0.03); border: 1px solid rgba(255,255,255,0.06); border-radius: 10px;">
               <div>
                 <div style="font-size: 15px; font-weight: 600; color: #fff;">${t.name}</div>
-                <div style="font-size: 12px; color: var(--mute); margin-top: 2px;">${t.total} gare totali (${t.vinte}V - ${t.perse}P)</div>
+                <div style="font-size: 12px; color: var(--mute); margin-top: 2px;">${t.total} gare ufficiali (${t.vinte}V - ${t.perse}P)</div>
               </div>
               <button type="button" class="pill-btn-sm" data-teamdetail="${encodeURIComponent(t.key)}" style="cursor: pointer; display: flex; align-items: center; gap: 4px;" title="Vedi grafici e Top 3">
                 <span>Grafici</span> ➔
@@ -278,7 +301,7 @@ export function renderStatsView() {
       <div style="background: rgba(255,255,255,0.03); border: 1px solid rgba(255,255,255,0.08); border-radius: 12px; padding: 16px;">
         <h3 style="margin: 0 0 12px; font-size: 15px; color: #fff; display: flex; justify-content: space-between;">
           <span>Riepilogo Presenze Collaboratori</span>
-          <span style="font-size: 12px; color: var(--mute); font-weight: normal;">🪑 Tav / ⚡ Arb</span>
+          <span style="font-size: 12px; color: var(--mute); font-weight: normal;">🪑 Tavolo / ⚡ Arbitro</span>
         </h3>
         <div style="display: flex; flex-direction: column; gap: 6px;">
           ${sortedPersons.map(([name, s]) => `
@@ -296,11 +319,10 @@ export function renderStatsView() {
     `;
   }
 
-  // Layout a 2 colonne: Colonna Navigazione Sinistra + Contenuto Destra
   container.innerHTML = `
     <div style="display: flex; flex-wrap: wrap; gap: 20px; max-width: 1080px; margin: 0 auto; align-items: flex-start;">
       
-      <!-- COLONNA MENU A LATO -->
+      <!-- MENU COLONNA LATERALE -->
       <aside style="flex: 0 0 200px; min-width: 180px; display: flex; flex-direction: column; gap: 6px;">
         <div style="font-size: 11px; font-weight: 700; color: var(--mute); text-transform: uppercase; margin-bottom: 4px; padding-left: 8px;">
           Sezioni
@@ -316,7 +338,7 @@ export function renderStatsView() {
         </button>
       </aside>
 
-      <!-- AREA CONTENUTO PRINCIPALE -->
+      <!-- CONTENUTO PRINCIPALE -->
       <main style="flex: 1; min-width: 290px;">
         ${contentHtml}
       </main>
@@ -324,7 +346,7 @@ export function renderStatsView() {
     </div>
   `;
 
-  // Listener per la colonna del menu
+  // Bind navigazione schede
   container.querySelectorAll('[data-navtab]').forEach(btn => {
     btn.addEventListener('click', () => {
       activeStatsTab = btn.dataset.navtab;
@@ -333,7 +355,7 @@ export function renderStatsView() {
     });
   });
 
-  // Listener per entrare nel dettaglio squadra
+  // Bind dettaglio squadra
   container.querySelectorAll('[data-teamdetail]').forEach(btn => {
     btn.addEventListener('click', () => {
       selectedTeamKey = decodeURIComponent(btn.dataset.teamdetail);
@@ -341,7 +363,7 @@ export function renderStatsView() {
     });
   });
 
-  // Listener per tornare indietro dall'interno della squadra
+  // Torna alla lista squadre
   document.getElementById('teamBackBtn')?.addEventListener('click', () => {
     selectedTeamKey = null;
     renderStatsView();
