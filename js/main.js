@@ -1,8 +1,8 @@
 import { state, registerStateCallbacks, save, saveD, saveNames, applyTheme, pushUndo, popUndoState, logEvent } from './state.js';
-import { sb, setSyncVisualState, cloudFetchRaw, applyCloudData, cloudPushNow, scheduleCloudPush, cloudPullSafe, setupSupabaseRealtime, registerCloudCallback, uploadMatchReportFile } from './api.js';
+import { sb, setSyncVisualState, cloudFetchRaw, applyCloudData, cloudPushNow, scheduleCloudPush, cloudPullSafe, setupSupabaseRealtime, registerCloudCallback, uploadMatchReportFile, getMonthNote, saveMonthNote } from './api.js';
 import { uid, iso, monday, findConflictingMatches, isWithinOneDayOrLess, isMissingRequirements, checkPersonRosterConflicts } from './rules.js';
 import { copyMonthRecapWhatsApp, generateWhatsAppText } from './export.js';
-import { $, esc, params, setParam, renderNamesList, renderCategoriesList, updateIncompleteBadge, updateAlertStatusBadge, slotHTML, recapHTML, card, renderNavTree, renderHistoryView } from './render.js';
+import { $, esc, params, setParam, renderNamesList, renderCategoriesList, updateIncompleteBadge, updateAlertStatusBadge, slotHTML, recapHTML, card, renderNavTree, renderHistoryView, isRecapExpanded, setRecapExpanded } from './render.js';
 import { openEditModal, openAddModal, openQuickCloseModal, openCompensiDetailModal, openViewFileModal, openMoltModal, openResocontoModal, openConflictsModal, openUrgentIncompleteModal, openPendingModal, openSettingsModal, promptLogin } from './modals.js';
 import { renderStatsView } from './stats.js';
 
@@ -67,7 +67,25 @@ registerCloudCallback(() => {
 });
 
 const openClose = d => `<div class="oc">${slotHTML(d, 'ap')}${slotHTML(d, 'ch')}</div>`;
-function updateRecap(m) { const el = document.querySelector(`.recap[data-m="${m}"]`); if (el) el.outerHTML = recapHTML(m); }
+function updateRecap(m) {
+  const el = document.querySelector(`.recap[data-m="${m}"]`);
+  if (el) {
+    el.outerHTML = recapHTML(m);
+    loadMonthNoteForView(m);
+  }
+}
+
+function loadMonthNoteForView(monthKey) {
+  const noteArea = document.getElementById('monthNoteInput');
+  if (noteArea && noteArea.dataset.month === monthKey) {
+    getMonthNote(monthKey).then(txt => {
+      const currentEl = document.getElementById('monthNoteInput');
+      if (currentEl && currentEl.dataset.month === monthKey) {
+        currentEl.value = txt || '';
+      }
+    });
+  }
+}
 
 function closeQuickAssignPopover() {
   const old = document.getElementById('quickAssignPop');
@@ -340,6 +358,8 @@ export function render(focusId) {
     </div>
   </div>`;
 
+  loadMonthNoteForView(activeM);
+
   setTimeout(() => { state.ready = true; }, 150);
   updateIncompleteBadge();
   updateAlertStatusBadge(
@@ -387,9 +407,50 @@ document.addEventListener('input', e => {
   }
 });
 
+let noteAutosaveTimer = null;
+
+document.addEventListener('input', e => {
+  if (e.target && e.target.id === 'monthNoteInput') {
+    const monthKey = e.target.dataset.month;
+    const val = e.target.value;
+    const statusEl = document.getElementById('monthNoteStatus');
+
+    if (statusEl) {
+      statusEl.textContent = 'Salvataggio...';
+      statusEl.style.color = '#fbbf24';
+    }
+
+    clearTimeout(noteAutosaveTimer);
+    noteAutosaveTimer = setTimeout(async () => {
+      await saveMonthNote(monthKey, val);
+      const curStatus = document.getElementById('monthNoteStatus');
+      if (curStatus) {
+        curStatus.textContent = 'Salvato ✓';
+        curStatus.style.color = '#4ade80';
+        setTimeout(() => {
+          if (curStatus) {
+            curStatus.textContent = 'Sincronizzato';
+            curStatus.style.color = 'var(--mute)';
+          }
+        }, 2200);
+      }
+    }, 600);
+  }
+});
+
 document.addEventListener('click', e => {
   if (!e.target.closest('#quickAssignPop') && !e.target.closest('[data-quickassign]')) {
     closeQuickAssignPopover();
+  }
+
+  if (e.target.closest('#toggleRecapExpandBtn')) {
+    e.stopPropagation();
+    const p = params();
+    const activeM = p.get('m') || iso(new Date()).slice(0, 7);
+    setRecapExpanded(!isRecapExpanded);
+    updateRecap(activeM);
+    triggerHaptic('light');
+    return;
   }
 
   if (e.target.closest('[data-pickm]') || e.target.closest('[data-navw]')) {
