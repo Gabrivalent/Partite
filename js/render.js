@@ -242,7 +242,9 @@ export function card(i, hasConflict, isUrgentIncomplete) {
   const scoreHtml = outcome ? `<span class="score-pill ${outcome.type}">${esc(outcome.label)}</span>` : '';
 
   const fipUrl = getCategoryFipUrl(i.cat);
-  const fipBtnHtml = fipUrl ? `<a href="${esc(fipUrl)}" target="_blank" rel="noopener noreferrer" class="fipBtn" title="Risultati FIP">🌐</a>` : '';
+  const fipBtnHtml = (fipUrl && !i.friendly) 
+    ? `<a href="${esc(fipUrl)}" target="_blank" rel="noopener noreferrer" class="fipBtn" title="Risultati FIP">🌐</a>` 
+    : '';
 
   const hasFile = !!(i.fileData);
   const fileBtnHtml = hasFile
