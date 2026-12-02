@@ -717,6 +717,7 @@ function fromExportFormat(arr) {
         t2: isFem ? '' : (p.tavolo2 || ''),
         arb: isFem ? '' : (p.arbitro || ''),
         time: p.orario || '',
+        gym: p.palestra || p.gym || 'Piscine',
         friendly: !!p.amichevole,
         score: p.score || '',
         status: p.status || '',
