@@ -231,11 +231,11 @@ export function card(i, hasConflict, isUrgentIncomplete) {
   const catHtml = i.cat ? `<span class="cat-pill" style="${getCatBadgeStyle(i.cat)}">${esc(i.cat)}</span>` : '';
   const friendlyHtml = i.friendly ? `<span class="friendly-badge" title="Amichevole">A</span>` : '';
 
-  // Badge Palestra: mostrato nello spazio cerchiato a fianco della categoria solo se diverso da Piscine
+  // Badge Palestra: mostrato nello spazio cerchiato a fianco della categoria
+  // Badge Palestra (Petrolio / Turchese scuro)
   const gymVal = (i.gym || 'Piscine').trim();
-  const isCustomGym = gymVal && gymVal.toLowerCase() !== 'piscine';
-  const gymBadgeHtml = isCustomGym 
-    ? `<span class="gym-badge" style="background: rgba(245, 158, 11, 0.15); color: #fbbf24; border: 1px solid rgba(245, 158, 11, 0.35); border-radius: 6px; padding: 2px 7px; font-size: 11px; font-weight: 700; white-space: nowrap; display: inline-flex; align-items: center; gap: 3px;" title="Palestra: ${esc(gymVal)}">📍 ${esc(gymVal)}</span>` 
+  const gymBadgeHtml = gymVal 
+    ? `<span class="gym-badge" style="background: rgba(20, 184, 166, 0.16); color: #2dd4bf; border: 1px solid rgba(20, 184, 166, 0.38); border-radius: 6px; padding: 2px 7px; font-size: 11px; font-weight: 700; white-space: nowrap; display: inline-flex; align-items: center; gap: 3px;" title="Palestra: ${esc(gymVal)}">📍 ${esc(gymVal)}</span>` 
     : '';
 
   const outcome = getMatchOutcome(i);
