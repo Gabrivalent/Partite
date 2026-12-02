@@ -27,7 +27,11 @@ export function generateWhatsAppText(startDate, endDate, customTitle, toast) {
       const title = it.title || 'Partita';
       const t1 = it.t1 && it.t1.trim() ? it.t1.trim() : '...';
 
-      out += `• ${timeStr}${catStr}${title}\n`;
+      // Palestra: compare SOLO se diversa da Piscine
+      const gymVal = (it.gym || 'Piscine').trim();
+      const gymStr = (gymVal && gymVal.toLowerCase() !== 'piscine') ? ` 📍 ${gymVal}` : '';
+
+      out += `• ${timeStr}${catStr}${title}${gymStr}\n`;
       out += `  - Tavolo 1: ${t1}\n`;
 
       if (!isFem) {
@@ -104,6 +108,7 @@ export function exportSelectedMonthsJSON(selectedMonths, toast) {
     (days[i.date] ??= []).push({
       partita: i.title || '',
       cat: i.cat || '',
+      palestra: i.gym || 'Piscine',
       tavolo1: i.t1 || '',
       tavolo2: i.t2 || '',
       arbitro: i.arb || '',
@@ -231,8 +236,11 @@ export function generateMonthPDF(m, toast) {
     }
     list.forEach(it => {
       const isFem = (it.cat || '').trim().toUpperCase() === 'FEM';
+      const gymVal = (it.gym || 'Piscine').trim();
+      const gymText = (gymVal && gymVal.toLowerCase() !== 'piscine') ? ` [${gymVal}]` : '';
+
       doc.setFont('helvetica', 'bold'); 
-      doc.text(`• ${it.time ? it.time + ' - ' : ''}${it.title || '(senza titolo)'}${it.friendly ? ' [AMICHEVOLE]' : ''}`, ml + 6, y); 
+      doc.text(`• ${it.time ? it.time + ' - ' : ''}${it.title || '(senza titolo)'}${gymText}${it.friendly ? ' [AMICHEVOLE]' : ''}`, ml + 6, y); 
       nl(13);
       doc.setFont('helvetica', 'normal');
       const rosterText = isFem
