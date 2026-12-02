@@ -233,9 +233,10 @@ export function card(i, hasConflict, isUrgentIncomplete) {
 
   // Badge Palestra: mostrato nello spazio cerchiato a fianco della categoria
   // Badge Palestra (Petrolio / Turchese scuro)
+  // Badge Palestra compatto e allineato
   const gymVal = (i.gym || 'Piscine').trim();
   const gymBadgeHtml = gymVal 
-    ? `<span class="gym-badge" style="background: rgba(20, 184, 166, 0.16); color: #2dd4bf; border: 1px solid rgba(20, 184, 166, 0.38); border-radius: 6px; padding: 2px 7px; font-size: 11px; font-weight: 700; white-space: nowrap; display: inline-flex; align-items: center; gap: 3px;" title="Palestra: ${esc(gymVal)}">📍 ${esc(gymVal)}</span>` 
+    ? `<span class="gym-badge" style="background: rgba(20, 184, 166, 0.16); color: #2dd4bf; border: 1px solid rgba(20, 184, 166, 0.38); border-radius: 6px; padding: 2px 7px; font-size: 11px; font-weight: 700; white-space: nowrap; line-height: 1.2; display: inline-flex; align-items: center; letter-spacing: 0.3px;" title="Palestra: ${esc(gymVal)}">${esc(gymVal)}</span>` 
     : '';
 
   const outcome = getMatchOutcome(i);
@@ -260,7 +261,7 @@ export function card(i, hasConflict, isUrgentIncomplete) {
   return `<div class="match${isCancelled ? ' cancelled' : (isPostponed ? ' postponed' : (ghostOn ? ' ghost' : ''))}${missingReq && !state.READONLY ? ' missing-t1' : ''}${hasConflict && !state.READONLY ? ' conflict-match' : ''}${isUrgentIncomplete && !state.READONLY ? ' urgent-incomplete' : ''}" data-id="${i.id}">
     ${badgeHtml}
     <div class="m-card-header">
-      <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
+     <div style="display:flex;align-items:center;gap:6px;min-width:0;overflow:hidden">
         <span class="m-time-pill">${i.time || '--:--'}</span>
         ${catHtml}
         ${friendlyHtml}
