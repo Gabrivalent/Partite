@@ -300,6 +300,7 @@ export function openQuickCloseModal(matchId, triggerHaptic, toast, onRender) {
           date: newD,
           time: newT || it.time,
           cat: it.cat,
+          gym: (it.gym || 'Piscine').trim(),
           friendly: !!it.friendly,
           score: '',
           status: '',
@@ -357,16 +358,33 @@ export function openEditModal(matchId, triggerHaptic, toast, onRender) {
   let isFem = (it.cat || '').trim() === 'FEM';
   let currentFileData = it.fileData || null;
   let currentFileName = it.fileName || null;
+  const currentGym = (it.gym || 'Piscine').trim();
 
   const ov = document.createElement('div');
   ov.className = 'ov';
   ov.id = 'editModalOv';
   ov.innerHTML = `<div class="modal" role="dialog" aria-modal="true" aria-label="Modifica Partita">
     <h3>Modifica Partita</h3>
+    <datalist id="gymList">
+      <option value="Piscine"></option>
+      <option value="Polo"></option>
+      <option value="Romagnoli"></option>
+    </datalist>
+
     <div class="frow"><label for="edDate">Data *</label><input id="edDate" type="date" value="${it.date}"></div>
     <div class="frow"><label>Orario di Gioco</label>${buildCustomTimePicker(it.time || '15:30')}</div>
     <div class="frow"><label for="edTitle">Partita (Squadre)</label><input id="edTitle" type="text" value="${esc(it.title)}"></div>
-    <div class="frow"><label for="edCat">Categoria</label><input id="edCat" type="text" list="categoriesList" value="${esc(it.cat)}"></div>
+
+    <div class="frow" style="display:grid;grid-template-columns:1fr 1fr;gap:8px">
+      <div>
+        <label for="edCat">Categoria</label>
+        <input id="edCat" type="text" list="categoriesList" value="${esc(it.cat)}">
+      </div>
+      <div>
+        <label for="edGym">Palestra</label>
+        <input id="edGym" type="text" list="gymList" value="${esc(currentGym)}" placeholder="Piscine">
+      </div>
+    </div>
 
     <div class="frow" style="display:grid;grid-template-columns:1fr 1fr;gap:8px">
       <div>
@@ -523,6 +541,8 @@ export function openEditModal(matchId, triggerHaptic, toast, onRender) {
     if (!newDate) { toast('La data è obbligatoria', 'warning'); return; }
     const time = document.getElementById('finalTimeVal').value;
     const cat = document.getElementById('edCat').value.trim();
+    const gymInputVal = document.getElementById('edGym').value.trim();
+    const gym = gymInputVal || 'Piscine';
     const isCatFem = cat.toUpperCase() === 'FEM';
     const t1 = document.getElementById('edT1').value.trim();
     const t2 = isCatFem ? '' : document.getElementById('edT2').value.trim();
@@ -547,6 +567,7 @@ export function openEditModal(matchId, triggerHaptic, toast, onRender) {
     it.time = time;
     it.title = document.getElementById('edTitle').value.trim();
     it.cat = cat;
+    it.gym = gym;
     it.friendly = currentFriendlyVal;
     it.score = document.getElementById('edScore').value.trim();
     it.status = newStatus;
@@ -571,10 +592,26 @@ export function openAddModal(triggerHaptic, toast, onRender) {
   const ov = document.createElement('div'); ov.className = 'ov'; ov.id = 'addOv';
   ov.innerHTML = `<div class="modal" role="dialog" aria-modal="true" aria-label="Nuova partita">
     <h3>Nuova partita</h3>
+    <datalist id="gymListAdd">
+      <option value="Piscine"></option>
+      <option value="Polo"></option>
+      <option value="Romagnoli"></option>
+    </datalist>
+
     <div class="frow"><label for="nDate">Data *</label><input id="nDate" type="date" value="${iso(new Date())}"></div>
     <div class="frow"><label>Orario di Gioco</label>${buildCustomTimePicker('15:30')}</div>
     <div class="frow"><label for="nTitle">Partita</label><input id="nTitle" type="text" placeholder="Squadra A – Squadra B"></div>
-    <div class="frow"><label for="nCat">Categoria</label><input id="nCat" type="text" list="categoriesList" placeholder="Es. U17"></div>
+
+    <div class="frow" style="display:grid;grid-template-columns:1fr 1fr;gap:8px">
+      <div>
+        <label for="nCat">Categoria</label>
+        <input id="nCat" type="text" list="categoriesList" placeholder="Es. U17">
+      </div>
+      <div>
+        <label for="nGym">Palestra</label>
+        <input id="nGym" type="text" list="gymListAdd" value="Piscine" placeholder="Piscine">
+      </div>
+    </div>
 
     <div class="frow" style="display:grid;grid-template-columns:1fr 1fr;gap:8px">
       <div>
@@ -650,6 +687,8 @@ export function openAddModal(triggerHaptic, toast, onRender) {
     }
     const time = document.getElementById('finalTimeVal').value;
     const cat = document.getElementById('nCat').value.trim();
+    const gymInputVal = document.getElementById('nGym').value.trim();
+    const gym = gymInputVal || 'Piscine';
     const isCatFem = cat.toUpperCase() === 'FEM';
     const t1 = document.getElementById('nT1').value.trim();
     const t2 = isCatFem ? '' : document.getElementById('nT2').value.trim();
@@ -675,6 +714,7 @@ export function openAddModal(triggerHaptic, toast, onRender) {
       date,
       time,
       cat,
+      gym,
       friendly: currentFriendlyVal,
       score: document.getElementById('nScore').value.trim(),
       status: statusVal,
