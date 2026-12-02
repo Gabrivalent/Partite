@@ -140,15 +140,20 @@ export function slotHTML(d, k) {
     ${v === 'si' ? (state.READONLY ? `<span class="val clickable-person" data-quickperson="${esc(nomeVal)}" title="Filtra impegni di ${esc(nomeVal)}">${esc(nomeVal) || '—'}</span>` : `<input data-wn list="namesList" value="${esc(nomeVal)}" placeholder="Nome">`) : ''}</div>`;
 }
 
+export let isRecapExpanded = false;
+export function setRecapExpanded(val) {
+  isRecapExpanded = val;
+}
+
 export function recapHTML(m) {
   if (state.READONLY) return '';
 
   const rows = computeRecapRows(m);
-  if (!rows.length) {
-    return `<aside class="recap" data-m="${m}"><h4>Riepilogo del mese</h4><p>Nessun dato (partite con check ✓).</p></aside>`;
-  }
+  const totalRows = rows.length;
+  const visibleRows = isRecapExpanded ? rows : rows.slice(0, 5);
+  const remainingCount = totalRows - 5;
 
-  const itemsHtml = rows.map(r => {
+  const itemsHtml = visibleRows.map(r => {
     const v = Object.assign({ p: 10, a: 10, c: 10 }, state.molt[r.n.toLowerCase()]);
     const tot = (r.p * v.p) + (r.a * v.a) + (r.c * v.c);
     const subText = `${r.p} part. • ${r.a + r.c} ap/ch`;
@@ -165,9 +170,30 @@ export function recapHTML(m) {
   return `<aside class="recap" data-m="${m}">
     <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px">
       <h4>Riepilogo del mese</h4>
-      <span style="font-size:11px;color:var(--mute)">Tocca per dettagli</span>
+      <span style="font-size:11px;color:var(--mute)">${totalRows} collaboratori</span>
     </div>
-    <div class="recap-list-wrap">${itemsHtml}</div>
+
+    ${totalRows ? `<div class="recap-list-wrap">${itemsHtml}</div>` : '<p style="color:var(--mute);font-size:12px;margin:8px 0;">Nessun dato (partite con check ✓).</p>'}
+
+    ${totalRows > 5 ? `
+      <button type="button" id="toggleRecapExpandBtn" class="pill-btn-sm" style="width:100%;margin-top:8px;padding:6px 0;font-size:11px;font-weight:600;background:rgba(255,255,255,0.04);border:1px solid rgba(255,255,255,0.08);color:var(--ink);cursor:pointer;border-radius:6px;">
+        ${isRecapExpanded ? 'Mostra meno ▴' : `Mostra tutti (altri ${remainingCount}) ▾`}
+      </button>
+    ` : ''}
+
+    <div class="month-notes-box" style="margin-top:14px;padding-top:12px;border-top:1px solid rgba(255,255,255,0.08);display:flex;flex-direction:column;gap:6px;">
+      <div style="display:flex;justify-content:space-between;align-items:center;">
+        <span style="font-size:11px;font-weight:700;color:var(--mute);text-transform:uppercase;">📝 Note Mese</span>
+        <span id="monthNoteStatus" style="font-size:10px;color:var(--mute);">Sincronizzato</span>
+      </div>
+      <textarea 
+        id="monthNoteInput" 
+        data-month="${m}"
+        rows="3" 
+        placeholder="Annotazioni mese (rimborsi, accordi, trasferte)..." 
+        style="width:100%;box-sizing:border-box;background:rgba(0,0,0,0.3);border:1px solid rgba(255,255,255,0.12);border-radius:8px;color:#fff;font-size:12px;padding:8px 10px;outline:none;resize:vertical;font-family:inherit;line-height:1.4;"
+      ></textarea>
+    </div>
   </aside>`;
 }
 
