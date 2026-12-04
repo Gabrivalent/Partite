@@ -237,3 +237,53 @@ export function getConflictClusters() {
 
   return clusters;
 }
+
+// Verifica se serve l'arbitro societario
+export function isRefereeNeeded(cat, friendly) {
+  if (friendly) return false;
+  const cleanCat = (cat || '').trim().toUpperCase();
+  // Se è FEM o U15CSI, l'arbitro è designato esternamente
+  if (cleanCat === 'FEM' || cleanCat === 'U15CSI') return false;
+  
+  // Le tue categorie esenti esistenti (es. Minibasket / Esordienti o altro)
+  const noRefCats = ['ESO', '2016', '2017'];
+  return !noRefCats.includes(cleanCat);
+}
+
+// Calcolo riepilogo mensile con esclusione placeholder
+export function computeRecapRows(monthKey) {
+  const counts = {};
+  const EXCLUDED_NAMES = ['fip', 'csi']; // Nomi istituzionali da ignorare sempre
+
+  const addRole = (name, roleKey) => {
+    if (!name) return;
+    const clean = name.trim();
+    if (!clean || EXCLUDED_NAMES.includes(clean.toLowerCase())) return;
+
+    const key = clean.toLowerCase();
+    if (!counts[key]) {
+      counts[key] = { n: clean, p: 0, a: 0, c: 0 };
+    }
+    counts[key][roleKey] = (counts[key][roleKey] || 0) + 1;
+  };
+
+  // Scansione partite confermate (check/ghost attivo) del mese
+  state.items
+    .filter(i => i.date && i.date.startsWith(monthKey) && i.ghost && i.status !== 'annullata' && i.status !== 'rinviata')
+    .forEach(i => {
+      addRole(i.t1, 'p');
+      addRole(i.t2, 'p');
+      addRole(i.arb, 'p');
+    });
+
+  // Scansione aperture e chiusure palestra
+  Object.keys(state.dayMeta || {})
+    .filter(d => d.startsWith(monthKey))
+    .forEach(d => {
+      const meta = state.dayMeta[d];
+      if (meta.ap === 'si' && meta.apNome) addRole(meta.apNome, 'a');
+      if (meta.ch === 'si' && meta.chNome) addRole(meta.chNome, 'c');
+    });
+
+  return Object.values(counts).sort((a, b) => a.n.localeCompare(b.n));
+}
