@@ -257,3 +257,35 @@ export function getUrgentIncompleteMatches() {
 export function getPendingPostponedMatches() {
   return (state.items || []).filter(i => i.status === 'rinviata' && !i.postponedDate);
 }
+
+// Restituisce le partite che si sovrappongono a quella data nello stesso giorno/orario
+export function findConflictingMatches(match) {
+  if (!match || !match.date || !match.time || match.status === 'annullata' || match.status === 'rinviata') {
+    return [];
+  }
+
+  const targetMins = timeToMinutes(match.time);
+  if (targetMins === -1) return [];
+
+  const EXCLUDED = ['fip', 'csi'];
+  const myPeople = [match.t1, match.t2, match.arb]
+    .map(x => (x || '').trim().toLowerCase())
+    .filter(x => x && !EXCLUDED.includes(x));
+
+  if (!myPeople.length) return [];
+
+  return (state.items || []).filter(other => {
+    if (other.id === match.id || other.date !== match.date || other.status === 'annullata' || other.status === 'rinviata') {
+      return false;
+    }
+
+    const otherMins = timeToMinutes(other.time);
+    if (otherMins === -1 || Math.abs(targetMins - otherMins) >= 90) return false;
+
+    const otherPeople = [other.t1, other.t2, other.arb]
+      .map(x => (x || '').trim().toLowerCase())
+      .filter(x => x && !EXCLUDED.includes(x));
+
+    return myPeople.some(p => otherPeople.includes(p));
+  });
+}
