@@ -1,259 +1,112 @@
 import { state } from './state.js';
-import { EXCLUDED_CONFLICT_CATEGORIES } from './config.js';
 
-export const uid = () => Math.random().toString(36).slice(2, 10);
-export const iso = d => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
-export const monday = s => { const d = new Date(s + 'T12:00'); d.setDate(d.getDate() - ((d.getDay() + 6) % 7)); return d; };
+// Generatore ID univoco
+export function uid() {
+  return Date.now().toString(36) + Math.random().toString(36).substring(2, 8);
+}
 
-export const monthsWithData = () => {
-  const s = new Set();
-  state.items.forEach(i => {
-    if (i.date) s.add(i.date.slice(0, 7));
+// Formattazione data ISO (YYYY-MM-DD)
+export function iso(d) {
+  if (!d) return '';
+  const date = (typeof d === 'string') ? new Date(d + 'T12:00:00') : new Date(d);
+  if (isNaN(date.getTime())) return '';
+  const y = date.getFullYear();
+  const m = String(date.getMonth() + 1).padStart(2, '0');
+  const day = String(date.getDate()).padStart(2, '0');
+  return `${y}-${m}-${day}`;
+}
+
+// Trova il lunedì della settimana di una data
+export function monday(d) {
+  const date = (typeof d === 'string') ? new Date(d + 'T12:00:00') : new Date(d);
+  const day = date.getDay();
+  const diff = date.getDate() - day + (day === 0 ? -6 : 1);
+  const mon = new Date(date.setDate(diff));
+  mon.setHours(12, 0, 0, 0);
+  return mon;
+}
+
+// Etichetta leggibile del mese (es. "Dicembre 2026")
+export function monthLabel(mStr) {
+  if (!mStr) return '';
+  const [y, m] = mStr.split('-');
+  const date = new Date(parseInt(y, 10), parseInt(m, 10) - 1, 15);
+  const name = date.toLocaleDateString('it-IT', { month: 'long', year: 'numeric' });
+  return name.charAt(0).toUpperCase() + name.slice(1);
+}
+
+// Elenco univoco ordinato dei mesi che contengono partite o annotazioni
+export function monthsWithData() {
+  const set = new Set();
+  (state.items || []).forEach(it => {
+    if (it.date && it.date.length >= 7) set.add(it.date.slice(0, 7));
   });
-  Object.keys(state.dayMeta).forEach(d => s.add(d.slice(0, 7)));
-  return [...s].sort();
-};
-
-export const monthLabel = m => new Date(m + '-15T12:00').toLocaleDateString('it-IT', { month: 'long', year: 'numeric' });
-
-export function computeRecapRows(m) {
-  const rec = {};
-  const add = (n, f) => { 
-    n = (n || '').trim(); 
-    if (!n) return; 
-    const k = n.toLowerCase(); 
-    (rec[k] ??= { n, p: 0, a: 0, c: 0 })[f]++; 
-  };
-  
-  state.items
-    .filter(i => i.date && i.date.startsWith(m) && (!state.filterCat || i.cat === state.filterCat) && !!i.ghost && i.status !== 'annullata' && i.status !== 'rinviata')
-    .forEach(i => {
-      const seen = new Set();
-      [i.t1, i.t2, i.arb].forEach(n => { 
-        n = (n || '').trim(); 
-        const k = n.toLowerCase(); 
-        if (!n || seen.has(k)) return; 
-        seen.add(k); 
-        add(n, 'p'); 
-      });
-    });
-
-  Object.keys(state.dayMeta).filter(dt => dt.startsWith(m)).forEach(dt => {
-    const x = state.dayMeta[dt] || {};
-    if (x.ap === 'si') add(x.apNome, 'a');
-    if (x.ch === 'si') add(x.chNome, 'c');
+  Object.keys(state.dayMeta || {}).forEach(k => {
+    if (k && k.length >= 7) set.add(k.slice(0, 7));
   });
-
-  return Object.values(rec).sort((a, b) => b.p - a.p || (b.a + b.c) - (a.a + a.c) || a.n.localeCompare(b.n));
+  return Array.from(set).sort();
 }
 
-export function isRefereeNeeded(cat, isFriendly) {
-  if (isFriendly) return true;
-  if (!cat) return true;
-  const c = cat.toUpperCase().replace(/\s+/g, '');
-  if (c === 'FEM') return false;
-  return !(c === 'U15' || c === 'U17' || c === 'U19');
-}
-
-export function isMissingRequirements(item) {
-  if (!item) return false;
-  if (item.status === 'rinviata' || item.status === 'annullata') return false;
-
-  const hasT1 = !!(item.t1 && item.t1.trim());
-  const hasT2 = !!(item.t2 && item.t2.trim());
-  const hasArb = !!(item.arb && item.arb.trim());
-  const catClean = (item.cat || '').trim().toUpperCase();
-
-  if (!hasT1) return true;
-  if (catClean === 'FEM') return false;
-
-  if (item.friendly) return !hasArb;
-  if (!hasT2) return true;
-  if (isRefereeNeeded(item.cat, false) && !hasArb) return true;
-  return false;
-}
-
-export function isWithinOneDayOrLess(dateStr) {
-  if (!dateStr) return false;
-  const now = new Date();
-  const todayIso = iso(now);
-  const tomorrow = new Date(now);
-  tomorrow.setDate(tomorrow.getDate() + 1);
-  return (dateStr === todayIso || dateStr === iso(tomorrow));
-}
-
-export function getUrgentIncompleteMatches() {
-  return state.items.filter(it => isWithinOneDayOrLess(it.date) && isMissingRequirements(it));
-}
-
-export function getPendingPostponedMatches() {
-  return state.items.filter(it => it.status === 'rinviata' && !it.postponedDate);
-}
-
-export function getMatchOutcome(item) {
-  if (item.status === 'rinviata') return { type: 'suspended', label: item.postponedDate ? `Rinviata (${item.postponedDate})` : 'Rinviata (Da def.)' };
-  if (item.status === 'annullata') return { type: 'loss', label: 'Cancellata' };
-  if (item.status === 'sospesa') return { type: 'suspended', label: 'Sospesa' };
-  if (item.status === 'vinta') return { type: 'win', label: item.score ? `${item.score} (V)` : 'Vinta' };
-  if (item.status === 'persa') return { type: 'loss', label: item.score ? `${item.score} (P)` : 'Persa' };
-
-  if (item.score) {
-    // Normalizza trattini lunghi (en-dash, em-dash) in meno standard
-    const cleanScore = String(item.score).replace(/[–—:]/g, '-');
-    // Estrae i due gruppi numerici anche in presenza di testo come '72-68 dts'
-    const m = cleanScore.match(/(\d+)\s*-\s*(\d+)/);
-    if (m) {
-      const h = parseInt(m[1], 10);
-      const a = parseInt(m[2], 10);
-      const scoreLabel = `${h}-${a}`;
-
-      if (h > a) return { type: 'win', label: scoreLabel };
-      if (h < a) return { type: 'loss', label: scoreLabel };
-      // Nel basket non c'è pareggio: se h === a viene segnalato come anomalo / sospeso
-      return { type: 'suspended', label: `${scoreLabel} (Pari)` };
-    }
-  }
-
-  return null;
-}
-
-export function getCategoryFipUrl(catStr) {
-  if (!catStr || !state.fipLinks) return null;
-  const cleaned = catStr.trim().toUpperCase().replace(/\s+/g, '');
-  for (const k of Object.keys(state.fipLinks)) {
-    const testK = k.toUpperCase().replace(/\s+/g, '');
-    if (cleaned === testK || cleaned.startsWith(testK) || testK.startsWith(cleaned)) {
-      return state.fipLinks[k];
-    }
-  }
-  return null;
-}
-
-export function checkPersonRosterConflicts(targetMatchId, date, timeStr, t1, t2, arb, targetCategory = '') {
-  if (!date || !timeStr) return [];
-
-  const catUpper = (targetCategory || '').toUpperCase().replace(/\s+/g, '');
-  if (EXCLUDED_CONFLICT_CATEGORIES.some(y => catUpper.includes(y))) {
-    return [];
-  }
-
-  const assigned = [t1, t2, arb].map(x => (x || '').trim().toLowerCase()).filter(Boolean);
-  if (!assigned.length) return [];
-
-  const [th, tm] = timeStr.split(':').map(Number);
-  const targetMinutes = th * 60 + tm;
-  const conflicts = [];
-
-  state.items.filter(it => it.id !== targetMatchId && it.date === date && it.time && it.status !== 'annullata' && it.status !== 'rinviata').forEach(it => {
-    const otherCatUpper = (it.cat || '').toUpperCase().replace(/\s+/g, '');
-    if (EXCLUDED_CONFLICT_CATEGORIES.some(y => otherCatUpper.includes(y))) return;
-
-    const [oh, om] = it.time.split(':').map(Number);
-    const otherMinutes = oh * 60 + om;
-    const diff = Math.abs(targetMinutes - otherMinutes);
-
-    if (diff < 120) {
-      const otherNames = [it.t1, it.t2, it.arb].map(x => (x || '').trim().toLowerCase()).filter(Boolean);
-      assigned.forEach(n => {
-        if (otherNames.includes(n)) {
-          conflicts.push(`⚠️ <b>${n.toUpperCase()}</b> è già impegnato alle ${it.time} (${it.title || 'Altra gara'})`);
-        }
-      });
-    }
-  });
-
-  return [...new Set(conflicts)];
-}
-
-export function findConflictingMatches() {
-  const conflicts = new Map();
-
-  const validItems = state.items.filter(it => {
-    if (it.status === 'annullata' || it.status === 'rinviata' || !it.date || !it.time) return false;
-    const catUpper = (it.cat || '').toUpperCase().replace(/\s+/g, '');
-    return !EXCLUDED_CONFLICT_CATEGORIES.some(y => catUpper.includes(y));
-  });
-
-  validItems.forEach((m) => {
-    const [mh, mm] = m.time.split(':').map(Number);
-    const mMinutes = mh * 60 + mm;
-
-    validItems.forEach((other) => {
-      if (m.id === other.id) return;
-      if (m.date === other.date) {
-        const [oh, om] = other.time.split(':').map(Number);
-        const oMinutes = oh * 60 + om;
-
-        if (Math.abs(mMinutes - oMinutes) < 120) {
-          if (!conflicts.has(m.id)) {
-            conflicts.set(m.id, []);
-          }
-          conflicts.get(m.id).push(other);
-        }
-      }
-    });
-  });
-
-  return conflicts;
-}
-
-export function getConflictClusters() {
-  const conflictsMap = findConflictingMatches();
-  const visited = new Set();
-  const clusters = [];
-
-  for (const matchId of conflictsMap.keys()) {
-    if (visited.has(matchId)) continue;
-
-    const cluster = [];
-    const queue = [matchId];
-    visited.add(matchId);
-
-    while (queue.length > 0) {
-      const curId = queue.shift();
-      const matchObj = state.items.find(x => x.id === curId);
-      if (matchObj) cluster.push(matchObj);
-
-      const neighbors = conflictsMap.get(curId) || [];
-      for (const n of neighbors) {
-        if (!visited.has(n.id)) {
-          visited.add(n.id);
-          queue.push(n.id);
-        }
-      }
-    }
-
-    if (cluster.length > 1) {
-      cluster.sort((a, b) => (a.time || '').localeCompare(b.time || ''));
-      clusters.push(cluster);
-    }
-  }
-
-  clusters.sort((a, b) => {
-    const dComp = a[0].date.localeCompare(b[0].date);
-    if (dComp !== 0) return dComp;
-    return (a[0].time || '').localeCompare(b[0].time || '');
-  });
-
-  return clusters;
-}
-
-// Verifica se serve l'arbitro societario
+// Verifica se per la categoria e tipologia gara serve l'arbitro societario
 export function isRefereeNeeded(cat, friendly) {
   if (friendly) return false;
   const cleanCat = (cat || '').trim().toUpperCase();
-  // Se è FEM o U15CSI, l'arbitro è designato esternamente
+  // Se è FEM o U15CSI l'arbitro è designato dall'ente/federazione
   if (cleanCat === 'FEM' || cleanCat === 'U15CSI') return false;
-  
-  // Le tue categorie esenti esistenti (es. Minibasket / Esordienti o altro)
+
   const noRefCats = ['ESO', '2016', '2017'];
   return !noRefCats.includes(cleanCat);
 }
 
-// Calcolo riepilogo mensile con esclusione placeholder
+// Verifica se una partita è priva di assegnazioni obbligatorie
+export function isMissingRequirements(it) {
+  if (it.status === 'annullata' || it.status === 'rinviata' || it.ghost) return false;
+  
+  const cleanCat = (it.cat || '').trim().toUpperCase();
+  const isFem = cleanCat === 'FEM';
+  
+  if (!it.t1 || !it.t1.trim()) return true;
+  if (!it.friendly && !isFem && (!it.t2 || !it.t2.trim())) return true;
+  if (isRefereeNeeded(it.cat, it.friendly) && (!it.arb || !it.arb.trim())) return true;
+  
+  return false;
+}
+
+// Restituisce l'esito calcolato per il badge del punteggio
+export function getMatchOutcome(it) {
+  if (!it.score && !it.status) return null;
+  
+  let label = it.score ? it.score.trim() : '';
+  let status = it.status || '';
+
+  if (!status && label.includes('-')) {
+    const [h, a] = label.split('-').map(x => parseInt(x.trim(), 10));
+    if (!isNaN(h) && !isNaN(a)) {
+      if (h > a) status = 'vinta';
+      else if (h < a) status = 'persa';
+      else status = 'sospesa';
+    }
+  }
+
+  if (status === 'vinta') return { type: 'vinta', label: label ? `${label} (V)` : 'Vinta' };
+  if (status === 'persa') return { type: 'persa', label: label ? `${label} (P)` : 'Persa' };
+  if (status === 'sospesa') return { type: 'sospesa', label: label ? `${label} (S)` : 'Sospesa' };
+  if (status === 'rinviata') return { type: 'rinviata', label: 'Rinviata' };
+  if (status === 'annullata') return { type: 'annullata', label: 'Annullata' };
+
+  return label ? { type: 'neutral', label } : null;
+}
+
+// Recupera il link del girone FIP registrato
+export function getCategoryFipUrl(cat) {
+  if (!cat || !state.fipLinks) return null;
+  return state.fipLinks[cat.trim()] || null;
+}
+
+// Calcolo riepilogo mensile con esclusione automatica di placeholder (FIP, CSI)
 export function computeRecapRows(monthKey) {
   const counts = {};
-  const EXCLUDED_NAMES = ['fip', 'csi']; // Nomi istituzionali da ignorare sempre
+  const EXCLUDED_NAMES = ['fip', 'csi'];
 
   const addRole = (name, roleKey) => {
     if (!name) return;
@@ -267,8 +120,8 @@ export function computeRecapRows(monthKey) {
     counts[key][roleKey] = (counts[key][roleKey] || 0) + 1;
   };
 
-  // Scansione partite confermate (check/ghost attivo) del mese
-  state.items
+  // Scansione partite confermate con check (ghost)
+  (state.items || [])
     .filter(i => i.date && i.date.startsWith(monthKey) && i.ghost && i.status !== 'annullata' && i.status !== 'rinviata')
     .forEach(i => {
       addRole(i.t1, 'p');
@@ -286,4 +139,121 @@ export function computeRecapRows(monthKey) {
     });
 
   return Object.values(counts).sort((a, b) => a.n.localeCompare(b.n));
+}
+
+// Converte orario HH:MM in minuti per comparazioni
+function timeToMinutes(t) {
+  if (!t || !t.includes(':')) return -1;
+  const [h, m] = t.split(':').map(Number);
+  return h * 60 + m;
+}
+
+// Controllo sovrapposizioni e conflitti persone nello stesso orario/giorno
+export function checkPersonRosterConflicts(excludeMatchId, date, time, t1, t2, arb, cat) {
+  if (!date || !time) return [];
+  const targetMins = timeToMinutes(time);
+  if (targetMins === -1) return [];
+
+  const EXCLUDED = ['fip', 'csi'];
+  const people = [t1, t2, arb]
+    .map(p => p ? p.trim() : '')
+    .filter(p => p && !EXCLUDED.includes(p.toLowerCase()));
+
+  if (!people.length) return [];
+
+  const conflicts = [];
+  const matchesSameDay = (state.items || []).filter(i => 
+    i.id !== excludeMatchId && 
+    i.date === date && 
+    i.status !== 'annullata' && 
+    i.status !== 'rinviata'
+  );
+
+  matchesSameDay.forEach(other => {
+    const otherMins = timeToMinutes(other.time);
+    if (otherMins === -1) return;
+
+    // Conflitto se a meno di 90 minuti di distanza
+    if (Math.abs(targetMins - otherMins) < 90) {
+      const otherPeople = [other.t1, other.t2, other.arb]
+        .map(p => p ? p.trim().toLowerCase() : '')
+        .filter(p => p && !EXCLUDED.includes(p));
+
+      people.forEach(p => {
+        if (otherPeople.includes(p.toLowerCase())) {
+          conflicts.push(`⚠️ <b>${p}</b> è già impegnato/a alle <b>${other.time}</b> in: <i>${other.title || 'Altra gara'}</i>`);
+        }
+      });
+    }
+  });
+
+  return Array.from(new Set(conflicts));
+}
+
+// Raggruppa i conflitti orari del calendario
+export function getConflictClusters() {
+  const activeMatches = (state.items || []).filter(i => 
+    i.status !== 'annullata' && 
+    i.status !== 'rinviata' && 
+    i.date && 
+    i.time
+  );
+
+  const byDate = {};
+  activeMatches.forEach(m => (byDate[m.date] ??= []).push(m));
+
+  const clusters = [];
+  const EXCLUDED = ['fip', 'csi'];
+
+  Object.keys(byDate).forEach(d => {
+    const list = byDate[d];
+    if (list.length < 2) return;
+
+    list.sort((a, b) => (a.time || '').localeCompare(b.time || ''));
+
+    for (let i = 0; i < list.length; i++) {
+      for (let j = i + 1; j < list.length; j++) {
+        const m1 = list[i];
+        const m2 = list[j];
+        const t1Mins = timeToMinutes(m1.time);
+        const t2Mins = timeToMinutes(m2.time);
+
+        if (Math.abs(t1Mins - t2Mins) < 90) {
+          const p1 = [m1.t1, m1.t2, m1.arb].map(x => (x || '').trim().toLowerCase()).filter(x => x && !EXCLUDED.includes(x));
+          const p2 = [m2.t1, m2.t2, m2.arb].map(x => (x || '').trim().toLowerCase()).filter(x => x && !EXCLUDED.includes(x));
+          const shared = p1.filter(p => p2.includes(p));
+
+          if (shared.length > 0) {
+            let foundCluster = clusters.find(c => c.some(item => item.id === m1.id || item.id === m2.id));
+            if (foundCluster) {
+              if (!foundCluster.some(x => x.id === m1.id)) foundCluster.push(m1);
+              if (!foundCluster.some(x => x.id === m2.id)) foundCluster.push(m2);
+            } else {
+              clusters.push([m1, m2]);
+            }
+          }
+        }
+      }
+    }
+  });
+
+  return clusters;
+}
+
+// Trova partite nelle prossime 48h con ruoli mancanti
+export function getUrgentIncompleteMatches() {
+  const now = new Date();
+  const todayStr = iso(now);
+  const twoDaysLater = new Date();
+  twoDaysLater.setDate(now.getDate() + 2);
+  const limitStr = iso(twoDaysLater);
+
+  return (state.items || [])
+    .filter(i => i.date >= todayStr && i.date <= limitStr && isMissingRequirements(i))
+    .sort((a, b) => `${a.date} ${a.time}`.localeCompare(`${b.date} ${b.time}`));
+}
+
+// Trova partite rinviate ma ancora senza data di recupero
+export function getPendingPostponedMatches() {
+  return (state.items || []).filter(i => i.status === 'rinviata' && !i.postponedDate);
 }
