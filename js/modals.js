@@ -454,10 +454,21 @@ export function openEditModal(matchId, triggerHaptic, toast, onRender) {
   const femNotice = ov.querySelector('#femInfoNotice');
 
   edCatInput.addEventListener('input', () => {
-    isFem = edCatInput.value.trim().toUpperCase() === 'FEM';
+    const cleanCat = edCatInput.value.trim().toUpperCase();
+    isFem = cleanCat === 'FEM';
+    const isU15Csi = cleanCat === 'U15CSI';
+
     t2Group.style.display = isFem ? 'none' : 'block';
-    arbGroup.style.display = isFem ? 'none' : 'block';
-    femNotice.style.display = isFem ? 'block' : 'none';
+    arbGroup.style.display = (isFem || isU15Csi) ? 'none' : 'block';
+    
+    if (isFem || isU15Csi) {
+      femNotice.style.display = 'block';
+      femNotice.innerHTML = isU15Csi 
+        ? 'ℹ️ <i>Categoria U15CSI: Arbitro designato dal CSI.</i>' 
+        : 'ℹ️ <i>Categoria FEM: Tavolo 2 e Arbitro sono designati dalla Federazione.</i>';
+    } else {
+      femNotice.style.display = 'none';
+    }
   });
 
   const fileInput = ov.querySelector('#matchFileInput');
@@ -543,10 +554,12 @@ export function openEditModal(matchId, triggerHaptic, toast, onRender) {
     const cat = document.getElementById('edCat').value.trim();
     const gymInputVal = document.getElementById('edGym').value.trim();
     const gym = gymInputVal || 'Piscine';
-    const isCatFem = cat.toUpperCase() === 'FEM';
-    const t1 = document.getElementById('edT1').value.trim();
-    const t2 = isCatFem ? '' : document.getElementById('edT2').value.trim();
-    const arb = isCatFem ? '' : document.getElementById('edArb').value.trim();
+    const cleanCat = cat.toUpperCase();
+  const isCatFem = cleanCat === 'FEM';
+  const isCatU15Csi = cleanCat === 'U15CSI';
+  const t1 = document.getElementById('edT1').value.trim();
+  const t2 = isCatFem ? '' : document.getElementById('edT2').value.trim();
+  const arb = (isCatFem || isCatU15Csi) ? '' : document.getElementById('edArb').value.trim();
     const newStatus = document.getElementById('edStatus').value;
 
     if (newStatus !== 'annullata' && newStatus !== 'rinviata') {
@@ -659,10 +672,21 @@ export function openAddModal(triggerHaptic, toast, onRender) {
   const addFemNotice = ov.querySelector('#addFemInfoNotice');
 
   nCatInput.addEventListener('input', () => {
-    const isFem = nCatInput.value.trim().toUpperCase() === 'FEM';
+    const cleanCat = nCatInput.value.trim().toUpperCase();
+    const isFem = cleanCat === 'FEM';
+    const isU15Csi = cleanCat === 'U15CSI';
+
     addT2Group.style.display = isFem ? 'none' : 'block';
-    addArbGroup.style.display = isFem ? 'none' : 'block';
-    addFemNotice.style.display = isFem ? 'block' : 'none';
+    addArbGroup.style.display = (isFem || isU15Csi) ? 'none' : 'block';
+
+    if (isFem || isU15Csi) {
+      addFemNotice.style.display = 'block';
+      addFemNotice.innerHTML = isU15Csi 
+        ? 'ℹ️ <i>Categoria U15CSI: Arbitro designato dal CSI.</i>' 
+        : 'ℹ️ <i>Categoria FEM: Tavolo 2 e Arbitro sono designati dalla Federazione.</i>';
+    } else {
+      addFemNotice.style.display = 'none';
+    }
   });
 
   let currentFriendlyVal = false;
@@ -686,13 +710,15 @@ export function openAddModal(triggerHaptic, toast, onRender) {
       return;
     }
     const time = document.getElementById('finalTimeVal').value;
-    const cat = document.getElementById('nCat').value.trim();
     const gymInputVal = document.getElementById('nGym').value.trim();
     const gym = gymInputVal || 'Piscine';
-    const isCatFem = cat.toUpperCase() === 'FEM';
+    const cat = document.getElementById('nCat').value.trim();
+    const cleanCat = cat.toUpperCase();
+    const isCatFem = cleanCat === 'FEM';
+    const isCatU15Csi = cleanCat === 'U15CSI';
     const t1 = document.getElementById('nT1').value.trim();
     const t2 = isCatFem ? '' : document.getElementById('nT2').value.trim();
-    const arb = isCatFem ? '' : document.getElementById('nArb').value.trim();
+    const arb = (isCatFem || isCatU15Csi) ? '' : document.getElementById('nArb').value.trim();
     const statusVal = document.getElementById('nStatus').value;
 
     if (statusVal !== 'annullata' && statusVal !== 'rinviata') {
