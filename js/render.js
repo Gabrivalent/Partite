@@ -202,7 +202,10 @@ export function card(i, hasConflict, isUrgentIncomplete) {
   const isPostponed = i.status === 'rinviata';
   const ghostOn = !state.READONLY && (!!i.ghost || isCancelled || isPostponed);
   const missingReq = isMissingRequirements(i);
-  const isFem = i.cat === 'FEM';
+
+  const cleanCat = (i.cat || '').trim().toUpperCase();
+  const isFem = cleanCat === 'FEM';
+  const isU15Csi = cleanCat === 'U15CSI';
 
   const t1Val = (i.t1 && i.t1.trim()) 
     ? `<span class="clickable-person" data-quickperson="${esc(i.t1.trim())}">${esc(i.t1.trim())}</span>`
@@ -220,7 +223,7 @@ export function card(i, hasConflict, isUrgentIncomplete) {
 
   const arbNeeded = isRefereeNeeded(i.cat, i.friendly);
   let arbVal;
-  if (isFem) {
+  if (isFem || isU15Csi) {
     arbVal = '<span class="empty-opt">CSI</span>';
   } else if (i.arb && i.arb.trim()) {
     arbVal = `<span class="clickable-person" data-quickperson="${esc(i.arb.trim())}">${esc(i.arb.trim())}</span>`;
@@ -231,9 +234,7 @@ export function card(i, hasConflict, isUrgentIncomplete) {
   const catHtml = i.cat ? `<span class="cat-pill" style="${getCatBadgeStyle(i.cat)}">${esc(i.cat)}</span>` : '';
   const friendlyHtml = i.friendly ? `<span class="friendly-badge" title="Amichevole">A</span>` : '';
 
-  // Badge Palestra: mostrato nello spazio cerchiato a fianco della categoria
-  // Badge Palestra (Petrolio / Turchese scuro)
-  // Badge Palestra compatto e allineato
+  // Badge Palestra: compatto, in linea senza andare a capo
   const gymVal = (i.gym || 'Piscine').trim();
   const gymBadgeHtml = gymVal 
     ? `<span class="gym-badge" style="background: rgba(20, 184, 166, 0.16); color: #2dd4bf; border: 1px solid rgba(20, 184, 166, 0.38); border-radius: 6px; padding: 2px 7px; font-size: 11px; font-weight: 700; white-space: nowrap; line-height: 1.2; display: inline-flex; align-items: center; letter-spacing: 0.3px;" title="Palestra: ${esc(gymVal)}">${esc(gymVal)}</span>` 
@@ -242,6 +243,7 @@ export function card(i, hasConflict, isUrgentIncomplete) {
   const outcome = getMatchOutcome(i);
   const scoreHtml = outcome ? `<span class="score-pill ${outcome.type}">${esc(outcome.label)}</span>` : '';
 
+  // Niente link FIP per le amichevoli
   const fipUrl = getCategoryFipUrl(i.cat);
   const fipBtnHtml = (fipUrl && !i.friendly) 
     ? `<a href="${esc(fipUrl)}" target="_blank" rel="noopener noreferrer" class="fipBtn" title="Risultati FIP">🌐</a>` 
@@ -261,7 +263,7 @@ export function card(i, hasConflict, isUrgentIncomplete) {
   return `<div class="match${isCancelled ? ' cancelled' : (isPostponed ? ' postponed' : (ghostOn ? ' ghost' : ''))}${missingReq && !state.READONLY ? ' missing-t1' : ''}${hasConflict && !state.READONLY ? ' conflict-match' : ''}${isUrgentIncomplete && !state.READONLY ? ' urgent-incomplete' : ''}" data-id="${i.id}">
     ${badgeHtml}
     <div class="m-card-header">
-     <div style="display:flex;align-items:center;gap:6px;min-width:0;overflow:hidden">
+      <div style="display:flex;align-items:center;gap:6px;min-width:0;overflow:hidden">
         <span class="m-time-pill">${i.time || '--:--'}</span>
         ${catHtml}
         ${friendlyHtml}
@@ -287,7 +289,7 @@ export function card(i, hasConflict, isUrgentIncomplete) {
         <span class="chip-lbl">Tavolo 2</span>
         <span class="chip-val">${t2Val}</span>
       </div>
-      <div class="m-roster-chip"${isFem ? '' : ' data-quickassign="arb" title="Clicca per assegnare Arbitro"'}>
+      <div class="m-roster-chip"${(isFem || isU15Csi) ? '' : ' data-quickassign="arb" title="Clicca per assegnare Arbitro"'}>
         <span class="chip-lbl">Arbitro</span>
         <span class="chip-val">${arbVal}</span>
       </div>
