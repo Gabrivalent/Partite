@@ -51,7 +51,7 @@ export function monthsWithData() {
 export function isRefereeNeeded(cat, friendly) {
   if (friendly) return false;
   const cleanCat = (cat || '').trim().toUpperCase();
-  // Se è FEM o U15CSI l'arbitro è designato dall'ente/federazione
+  // Se è FEM o U15CSI l'arbitro è designato esternamente
   if (cleanCat === 'FEM' || cleanCat === 'U15CSI') return false;
 
   const noRefCats = ['ESO', '2016', '2017'];
@@ -120,7 +120,6 @@ export function computeRecapRows(monthKey) {
     counts[key][roleKey] = (counts[key][roleKey] || 0) + 1;
   };
 
-  // Scansione partite confermate con check (ghost)
   (state.items || [])
     .filter(i => i.date && i.date.startsWith(monthKey) && i.ghost && i.status !== 'annullata' && i.status !== 'rinviata')
     .forEach(i => {
@@ -129,7 +128,6 @@ export function computeRecapRows(monthKey) {
       addRole(i.arb, 'p');
     });
 
-  // Scansione aperture e chiusure palestra
   Object.keys(state.dayMeta || {})
     .filter(d => d.startsWith(monthKey))
     .forEach(d => {
@@ -142,7 +140,7 @@ export function computeRecapRows(monthKey) {
 }
 
 // Converte orario HH:MM in minuti per comparazioni
-function timeToMinutes(t) {
+export function timeToMinutes(t) {
   if (!t || !t.includes(':')) return -1;
   const [h, m] = t.split(':').map(Number);
   return h * 60 + m;
@@ -173,7 +171,6 @@ export function checkPersonRosterConflicts(excludeMatchId, date, time, t1, t2, a
     const otherMins = timeToMinutes(other.time);
     if (otherMins === -1) return;
 
-    // Conflitto se a meno di 90 minuti di distanza
     if (Math.abs(targetMins - otherMins) < 90) {
       const otherPeople = [other.t1, other.t2, other.arb]
         .map(p => p ? p.trim().toLowerCase() : '')
@@ -188,6 +185,38 @@ export function checkPersonRosterConflicts(excludeMatchId, date, time, t1, t2, a
   });
 
   return Array.from(new Set(conflicts));
+}
+
+// Restituisce le singole partite che vanno in conflitto con un dato match
+export function findConflictingMatches(match) {
+  if (!match || !match.date || !match.time || match.status === 'annullata' || match.status === 'rinviata') {
+    return [];
+  }
+
+  const targetMins = timeToMinutes(match.time);
+  if (targetMins === -1) return [];
+
+  const EXCLUDED = ['fip', 'csi'];
+  const myPeople = [match.t1, match.t2, match.arb]
+    .map(x => (x || '').trim().toLowerCase())
+    .filter(x => x && !EXCLUDED.includes(x));
+
+  if (!myPeople.length) return [];
+
+  return (state.items || []).filter(other => {
+    if (other.id === match.id || other.date !== match.date || other.status === 'annullata' || other.status === 'rinviata') {
+      return false;
+    }
+
+    const otherMins = timeToMinutes(other.time);
+    if (otherMins === -1 || Math.abs(targetMins - otherMins) >= 90) return false;
+
+    const otherPeople = [other.t1, other.t2, other.arb]
+      .map(x => (x || '').trim().toLowerCase())
+      .filter(x => x && !EXCLUDED.includes(x));
+
+    return myPeople.some(p => otherPeople.includes(p));
+  });
 }
 
 // Raggruppa i conflitti orari del calendario
@@ -240,6 +269,30 @@ export function getConflictClusters() {
   return clusters;
 }
 
+// Restituisce un Set contenente gli ID di tutte le partite in conflitto (usato in main.js per conflictsMap.has)
+export function getConflictsMap() {
+  const clusters = getConflictClusters();
+  const set = new Set();
+  clusters.forEach(cluster => {
+    cluster.forEach(m => set.add(m.id));
+  });
+  return set;
+}
+
+// Verifica se la data/orario della partita è entro 24-48 ore da adesso
+export function isWithinOneDayOrLess(dateStr, timeStr) {
+  if (!dateStr) return false;
+  const time = timeStr && timeStr.includes(':') ? timeStr : '00:00';
+  const targetDate = new Date(`${dateStr}T${time}:00`);
+  if (isNaN(targetDate.getTime())) return false;
+
+  const now = new Date();
+  const diffMs = targetDate.getTime() - now.getTime();
+  const diffHours = diffMs / (1000 * 60 * 60);
+
+  return diffHours >= -3 && diffHours <= 24;
+}
+
 // Trova partite nelle prossime 48h con ruoli mancanti
 export function getUrgentIncompleteMatches() {
   const now = new Date();
@@ -256,51 +309,4 @@ export function getUrgentIncompleteMatches() {
 // Trova partite rinviate ma ancora senza data di recupero
 export function getPendingPostponedMatches() {
   return (state.items || []).filter(i => i.status === 'rinviata' && !i.postponedDate);
-}
-
-// Restituisce le partite che si sovrappongono a quella data nello stesso giorno/orario
-export function findConflictingMatches(match) {
-  if (!match || !match.date || !match.time || match.status === 'annullata' || match.status === 'rinviata') {
-    return [];
-  }
-
-  const targetMins = timeToMinutes(match.time);
-  if (targetMins === -1) return [];
-
-  const EXCLUDED = ['fip', 'csi'];
-  const myPeople = [match.t1, match.t2, match.arb]
-    .map(x => (x || '').trim().toLowerCase())
-    .filter(x => x && !EXCLUDED.includes(x));
-
-  if (!myPeople.length) return [];
-
-  return (state.items || []).filter(other => {
-    if (other.id === match.id || other.date !== match.date || other.status === 'annullata' || other.status === 'rinviata') {
-      return false;
-    }
-
-    const otherMins = timeToMinutes(other.time);
-    if (otherMins === -1 || Math.abs(targetMins - otherMins) >= 90) return false;
-
-    const otherPeople = [other.t1, other.t2, other.arb]
-      .map(x => (x || '').trim().toLowerCase())
-      .filter(x => x && !EXCLUDED.includes(x));
-
-    return myPeople.some(p => otherPeople.includes(p));
-  });
-}
-
-// Verifica se la data/orario della partita è entro 24 ore da adesso
-export function isWithinOneDayOrLess(dateStr, timeStr) {
-  if (!dateStr) return false;
-  const time = timeStr && timeStr.includes(':') ? timeStr : '00:00';
-  const targetDate = new Date(`${dateStr}T${time}:00`);
-  if (isNaN(targetDate.getTime())) return false;
-
-  const now = new Date();
-  const diffMs = targetDate.getTime() - now.getTime();
-  const diffHours = diffMs / (1000 * 60 * 60);
-
-  // Considera urgente se è tra adesso e le prossime 24 ore (o già iniziata/passata da poco oggi)
-  return diffHours >= -3 && diffHours <= 24;
 }
