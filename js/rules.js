@@ -289,3 +289,18 @@ export function findConflictingMatches(match) {
     return myPeople.some(p => otherPeople.includes(p));
   });
 }
+
+// Verifica se la data/orario della partita è entro 24 ore da adesso
+export function isWithinOneDayOrLess(dateStr, timeStr) {
+  if (!dateStr) return false;
+  const time = timeStr && timeStr.includes(':') ? timeStr : '00:00';
+  const targetDate = new Date(`${dateStr}T${time}:00`);
+  if (isNaN(targetDate.getTime())) return false;
+
+  const now = new Date();
+  const diffMs = targetDate.getTime() - now.getTime();
+  const diffHours = diffMs / (1000 * 60 * 60);
+
+  // Considera urgente se è tra adesso e le prossime 24 ore (o già iniziata/passata da poco oggi)
+  return diffHours >= -3 && diffHours <= 24;
+}
