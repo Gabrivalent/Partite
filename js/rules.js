@@ -51,11 +51,18 @@ export function monthsWithData() {
 export function isRefereeNeeded(cat, friendly) {
   if (friendly) return false;
   const cleanCat = (cat || '').trim().toUpperCase();
-  // Se è FEM o U15CSI l'arbitro è designato esternamente
+
+  // Se è FEM o U15CSI l'arbitro è gestito dall'ente/CSI
   if (cleanCat === 'FEM' || cleanCat === 'U15CSI') return false;
 
-  const noRefCats = ['ESO', '2016', '2017'];
-  return !noRefCats.includes(cleanCat);
+  // Solo per queste categorie serve un NOSTRO arbitro (quindi restituendo true mostrerà 'Manca')
+  const serveNostroArbitro = ['ESO', '2016', '2017'];
+  if (serveNostroArbitro.includes(cleanCat)) {
+    return true;
+  }
+
+  // Per tutte le altre categorie giovanili e senior l'arbitro lo manda la Federazione -> false (mostra 'FIP')
+  return false;
 }
 
 // Verifica se una partita è priva di assegnazioni obbligatorie
@@ -187,16 +194,56 @@ export function checkPersonRosterConflicts(excludeMatchId, date, time, t1, t2, a
   return Array.from(new Set(conflicts));
 }
 
-// Restituisce le singole partite che vanno in conflitto con un dato match
+// Restituisce le partite in conflitto (usata in main.js)
 export function findConflictingMatches(match) {
-  if (!match || !match.date || !match.time || match.status === 'annullata' || match.status === 'rinviata') {
+  const EXCLUDED = ['fip', 'csi'];
+
+  // Se chiamata senza parametri (da main.js per generare la mappa di tutte le partite in conflitto)
+  if (!match) {
+    const activeMatches = (state.items || []).filter(i => 
+      i.status !== 'annullata' && 
+      i.status !== 'rinviata' && 
+      i.date && 
+      i.time
+    );
+
+    const conflictingList = [];
+    const byDate = {};
+    activeMatches.forEach(m => (byDate[m.date] ??= []).push(m));
+
+    Object.keys(byDate).forEach(d => {
+      const list = byDate[d];
+      if (list.length < 2) return;
+
+      for (let i = 0; i < list.length; i++) {
+        for (let j = i + 1; j < list.length; j++) {
+          const m1 = list[i];
+          const m2 = list[j];
+          const t1Mins = timeToMinutes(m1.time);
+          const t2Mins = timeToMinutes(m2.time);
+
+          if (Math.abs(t1Mins - t2Mins) < 90) {
+            const p1 = [m1.t1, m1.t2, m1.arb].map(x => (x || '').trim().toLowerCase()).filter(x => x && !EXCLUDED.includes(x));
+            const p2 = [m2.t1, m2.t2, m2.arb].map(x => (x || '').trim().toLowerCase()).filter(x => x && !EXCLUDED.includes(x));
+            if (p1.some(p => p2.includes(p))) {
+              conflictingList.push(m1, m2);
+            }
+          }
+        }
+      }
+    });
+
+    return conflictingList;
+  }
+
+  // Se chiamata con una singola partita come parametro
+  if (!match.date || !match.time || match.status === 'annullata' || match.status === 'rinviata') {
     return [];
   }
 
   const targetMins = timeToMinutes(match.time);
   if (targetMins === -1) return [];
 
-  const EXCLUDED = ['fip', 'csi'];
   const myPeople = [match.t1, match.t2, match.arb]
     .map(x => (x || '').trim().toLowerCase())
     .filter(x => x && !EXCLUDED.includes(x));
@@ -269,17 +316,13 @@ export function getConflictClusters() {
   return clusters;
 }
 
-// Restituisce un Set contenente gli ID di tutte le partite in conflitto (usato in main.js per conflictsMap.has)
+// Restituisce un Set contenente gli ID di tutte le partite in conflitto
 export function getConflictsMap() {
-  const clusters = getConflictClusters();
-  const set = new Set();
-  clusters.forEach(cluster => {
-    cluster.forEach(m => set.add(m.id));
-  });
-  return set;
+  const list = findConflictingMatches();
+  return new Set(list.map(m => m.id));
 }
 
-// Verifica se la data/orario della partita è entro 24-48 ore da adesso
+// Verifica se la data/orario della partita è entro 24 ore da adesso (per allarmi imminenti)
 export function isWithinOneDayOrLess(dateStr, timeStr) {
   if (!dateStr) return false;
   const time = timeStr && timeStr.includes(':') ? timeStr : '00:00';
