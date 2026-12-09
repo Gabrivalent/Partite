@@ -148,14 +148,20 @@ export function setRecapExpanded(val) {
 export function recapHTML(m) {
   if (state.READONLY) return '';
 
-  const rows = computeRecapRows(m);
+  const rows = computeRecapRows(m).map(r => {
+    const v = Object.assign({ p: 10, a: 10, c: 10 }, state.molt[r.n.toLowerCase()]);
+    const tot = (r.p * v.p) + (r.a * v.a) + (r.c * v.c);
+    return { ...r, tot };
+  });
+
+  // Ordina per compenso decrescente, e a parità in ordine alfabetico
+  rows.sort((a, b) => (b.tot - a.tot) || a.n.localeCompare(b.n));
+
   const totalRows = rows.length;
   const visibleRows = isRecapExpanded ? rows : rows.slice(0, 5);
   const remainingCount = totalRows - 5;
 
   const itemsHtml = visibleRows.map(r => {
-    const v = Object.assign({ p: 10, a: 10, c: 10 }, state.molt[r.n.toLowerCase()]);
-    const tot = (r.p * v.p) + (r.a * v.a) + (r.c * v.c);
     const subText = `${r.p} part. • ${r.a + r.c} ap/ch`;
     
     return `<div class="recap-item-compact" data-compname="${esc(r.n)}" data-p="${r.p}" data-a="${r.a}" data-c="${r.c}" data-m="${m}" title="Clicca per aprire dettaglio">
@@ -163,7 +169,7 @@ export function recapHTML(m) {
         <span class="recap-item-name">${esc(r.n)}</span>
         <span class="recap-item-sub">${subText}</span>
       </div>
-      <span class="recap-item-amount">${tot}€</span>
+      <span class="recap-item-amount">${r.tot}€</span>
     </div>`;
   }).join('');
 
