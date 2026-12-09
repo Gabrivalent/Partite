@@ -52,17 +52,12 @@ export function isRefereeNeeded(cat, friendly) {
   if (friendly) return false;
   const cleanCat = (cat || '').trim().toUpperCase();
 
-  // Se è FEM o U15CSI l'arbitro è gestito dall'ente/CSI
-  if (cleanCat === 'FEM' || cleanCat === 'U15CSI') return false;
-
-  // Solo per queste categorie serve un NOSTRO arbitro (quindi restituendo true mostrerà 'Manca')
-  const serveNostroArbitro = ['ESO', '2016', '2017'];
-  if (serveNostroArbitro.includes(cleanCat)) {
-    return true;
+  const nonServeNostroArbitro = ['U15', 'U15CSI', 'U17', 'U17A', 'U17B', 'U19', 'FEM']
+  if (nonServeNostroArbitro.includes(cleanCat)) {
+    return false;
   }
-
-  // Per tutte le altre categorie giovanili e senior l'arbitro lo manda la Federazione -> false (mostra 'FIP')
-  return false;
+  // Tutte le altre non hanno arbitro FIP -> mostra 'MANCA'
+  return true;
 }
 
 // Verifica se una partita è priva di assegnazioni obbligatorie
