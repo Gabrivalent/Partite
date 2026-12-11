@@ -212,6 +212,8 @@ export function card(i, hasConflict, isUrgentIncomplete) {
   const cleanCat = (i.cat || '').trim().toUpperCase();
   const isFem = cleanCat === 'FEM';
   const isU15Csi = cleanCat === 'U15CSI';
+  const isU13Csi = cleanCat === 'U13CSI';
+  const isU12Csi = cleanCat === 'U12CSI';
 
   const t1Val = (i.t1 && i.t1.trim()) 
     ? `<span class="clickable-person" data-quickperson="${esc(i.t1.trim())}">${esc(i.t1.trim())}</span>`
@@ -229,7 +231,7 @@ export function card(i, hasConflict, isUrgentIncomplete) {
 
   const arbNeeded = isRefereeNeeded(i.cat, i.friendly);
   let arbVal;
-  if (isFem || isU15Csi) {
+  if (isFem || isU15Csi || isU13Csi || isU12Csi) {
     arbVal = '<span class="empty-opt">CSI</span>';
   } else if (i.arb && i.arb.trim()) {
     arbVal = `<span class="clickable-person" data-quickperson="${esc(i.arb.trim())}">${esc(i.arb.trim())}</span>`;
