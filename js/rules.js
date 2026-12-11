@@ -52,7 +52,7 @@ export function isRefereeNeeded(cat, friendly) {
   if (friendly) return true;
   const cleanCat = (cat || '').trim().toUpperCase();
 
-  const nonServeNostroArbitro = ['U15', 'U15CSI', 'U17', 'U17A', 'U17B', 'U19', 'FEM']
+  const nonServeNostroArbitro = ['U13CSI', 'U15', 'U15CSI', 'U17', 'U17A', 'U17B', 'U19', 'FEM']
   if (nonServeNostroArbitro.includes(cleanCat)) {
     return false;
   }
