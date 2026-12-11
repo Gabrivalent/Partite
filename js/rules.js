@@ -108,7 +108,7 @@ export function getCategoryFipUrl(cat) {
 // Calcolo riepilogo mensile con esclusione automatica di placeholder (FIP, CSI)
 export function computeRecapRows(monthKey) {
   const counts = {};
-  const EXCLUDED_NAMES = ['fip', 'csi'];
+  const EXCLUDED_NAMES = ['fip', 'csi', 'FIP', 'CSI'];
 
   const addRole = (name, roleKey) => {
     if (!name) return;
