@@ -350,3 +350,7 @@ body {
     font-size: 0.9rem;
     border: 1px solid var(--border);
 }
+
+.m-title {
+  text-transform: uppercase;
+}
